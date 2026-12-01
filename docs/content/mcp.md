@@ -15,7 +15,7 @@ the REST API. A connection never gets more than that user has.
 |---|---|---|---|
 | `list_blueprints` | `read` | read-only | Templated blueprints you may create from, with their parameter schema, images, payload patterns and the scopes you may create them in |
 | `list_apps` | `read` | read-only | Apps you may view, with status and URLs |
-| `get_app` | `read` | read-only | One app: status, services, URLs, blueprint, scopes |
+| `get_app` | `read` | read-only | One app: status, services, URLs, blueprint, scopes, TTL, and whether basic auth, `destroy_on_ttl` and `autowake` are set |
 | `get_task` | `read` | read-only | A task's state (`Running`, `Finished`, `Failed`) and its last 100 output lines |
 | `create_app` | `create` | not destructive | Creates an app from a templated blueprint and returns the task id and the app's URLs |
 | `destroy_app` | `destroy` | destructive | Stops and removes an app with its volumes and files |
@@ -36,6 +36,8 @@ parameters, basic auth credentials or tokens.
 | `files` | no | Payload files: `{path, content, encoding}` with `encoding` `utf8` (default) or `base64` |
 | `ttl` | no | `<days>d`, `<hours>h` or `forever`; default 7 days |
 | `basic_auth` | no | `{user, password}` |
+| `destroy_on_ttl` | no | `true` destroys the app when its TTL is reached instead of stopping it; default `false`. Same as `scottyctl app:create --destroy-on-ttl` |
+| `autowake` | no | `true` lets anyone with the basic auth credentials start the stopped app by visiting its domain, without a Scotty login; default `false`. Requires `basic_auth`. Same as `--autowake`, see [Autowake](default-backend.md#autowake) |
 | `scope` | no | The scope to create the app in. The tool's input schema lists the scopes you may create apps in as choices |
 
 Rules:
@@ -52,6 +54,11 @@ Rules:
   `default`. If you may create in several scopes but not in `default`, pass
   `scope`.
 - `ttl` must be at least `1h` or `1d`.
+- `autowake` without `basic_auth` is refused.
+- `create:<blueprint>` is enough for `ttl`, `basic_auth`, `destroy_on_ttl` and
+  `autowake`; they are not among the settings that need plain `create`.
+- Fields not listed here are ignored, not refused. Check the result with
+  `get_app`, which reports `destroy_on_ttl` and `autowake`.
 - The call returns at once. Poll `get_task` with the returned task id until
   the state is `Finished` or `Failed`.
 

@@ -388,6 +388,8 @@ example `Lifetime: 14d, then destroyed in 13d 22h 05m 10s`,
 The `--autowake` argument (requires `--basic-auth`) lets anyone holding the app's
 basic-auth credentials start the stopped app just by visiting its domain, without
 a Scotty login. See [Default backend & landing page](default-backend.md#autowake).
+The MCP `create_app` tool takes the same options as `destroy_on_ttl` and `autowake`, see
+[MCP Server](mcp.md#create_app).
 
 The `--env-file` argument will load environment variables from a file. The file
 should contain key-value pairs separated by an equal sign.

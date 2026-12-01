@@ -105,6 +105,12 @@ pub struct AppSummary {
     pub time_to_live: Option<serde_json::Value>,
     /// Whether the app is behind basic auth (the credentials are not shown).
     pub basic_auth: bool,
+    /// Whether Scotty destroys the app, instead of stopping it, when its
+    /// time to live is reached.
+    pub destroy_on_ttl: bool,
+    /// Whether a request with the basic-auth credentials starts the app
+    /// while it is stopped.
+    pub autowake: bool,
     /// The operation running on the app; other operations are refused until
     /// it has ended.
     pub operation: Option<RunningOperation>,
@@ -152,6 +158,8 @@ impl AppSummary {
             scopes: settings.map(|s| s.scopes.clone()).unwrap_or_default(),
             time_to_live: settings.and_then(|s| serde_json::to_value(&s.time_to_live).ok()),
             basic_auth: settings.is_some_and(|s: &AppSettings| s.basic_auth.is_some()),
+            destroy_on_ttl: settings.is_some_and(|s| s.destroy_on_ttl),
+            autowake: settings.is_some_and(|s| s.autowake),
             operation: app.operation.as_ref().map(|o| RunningOperation {
                 operation: o.operation.clone(),
                 task_id: o.task_id.map(|id| id.to_string()),
@@ -219,6 +227,15 @@ pub struct CreateAppInput {
     pub ttl: Option<String>,
     /// Put the app behind basic auth.
     pub basic_auth: Option<BasicAuth>,
+    /// Destroy the app when its ttl is reached, instead of stopping it.
+    /// Defaults to false.
+    #[serde(default)]
+    pub destroy_on_ttl: bool,
+    /// Start the stopped app when a request with valid basic-auth
+    /// credentials hits its domain, without a Scotty login. Requires
+    /// `basic_auth`. Defaults to false.
+    #[serde(default)]
+    pub autowake: bool,
     /// The scope to create the app in, one of the scopes you may create in
     /// (listed per blueprint by `list_blueprints`). Omit it when you have a
     /// single such scope, or to use `default`.
@@ -587,7 +604,7 @@ impl ScottyMcp {
 /// The create request for `input`: only templated blueprints, payload
 /// decoded and capped by `api.create_app_max_size`, a generated name
 /// when none is given.
-fn create_request(
+pub(crate) fn create_request(
     state: &SharedAppState,
     user_id: &str,
     input: CreateAppInput,
@@ -662,6 +679,9 @@ fn create_request(
             app_blueprint: Some(input.blueprint),
             time_to_live,
             basic_auth: input.basic_auth.map(|b| (b.user, b.password)),
+            // `apps::create` refuses autowake without basic auth.
+            destroy_on_ttl: input.destroy_on_ttl,
+            autowake: input.autowake,
             ..AppSettings::default()
         },
         files: FileList { files },
