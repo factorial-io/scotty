@@ -169,7 +169,7 @@ the REST API. A connection never gets more than that user has.</p>
 <td><code>get_app</code></td>
 <td><code>read</code></td>
 <td>read-only</td>
-<td>One app: status, services, URLs, blueprint, scopes</td>
+<td>One app: status, services, URLs, blueprint, scopes, TTL, and whether basic auth, <code>destroy_on_ttl</code> and <code>autowake</code> are set</td>
 </tr>
 <tr>
 <td><code>get_task</code></td>
@@ -243,6 +243,16 @@ parameters, basic auth credentials or tokens.</p>
 <td><code>{user, password}</code></td>
 </tr>
 <tr>
+<td><code>destroy_on_ttl</code></td>
+<td>no</td>
+<td><code>true</code> destroys the app when its TTL is reached instead of stopping it; default <code>false</code>. Same as <code>scottyctl app:create --destroy-on-ttl</code></td>
+</tr>
+<tr>
+<td><code>autowake</code></td>
+<td>no</td>
+<td><code>true</code> lets anyone with the basic auth credentials start the stopped app by visiting its domain, without a Scotty login; default <code>false</code>. Requires <code>basic_auth</code>. Same as <code>--autowake</code>, see <a href="default-backend.html#autowake">Autowake</a></td>
+</tr>
+<tr>
 <td><code>scope</code></td>
 <td>no</td>
 <td>The scope to create the app in. The tool's input schema lists the scopes you may create apps in as choices</td>
@@ -263,6 +273,11 @@ concurrent creates accordingly.</li>
 <code>default</code>. If you may create in several scopes but not in <code>default</code>, pass
 <code>scope</code>.</li>
 <li><code>ttl</code> must be at least <code>1h</code> or <code>1d</code>.</li>
+<li><code>autowake</code> without <code>basic_auth</code> is refused.</li>
+<li><code>create:&lt;blueprint&gt;</code> is enough for <code>ttl</code>, <code>basic_auth</code>, <code>destroy_on_ttl</code> and
+<code>autowake</code>; they are not among the settings that need plain <code>create</code>.</li>
+<li>Fields not listed here are ignored, not refused. Check the result with
+<code>get_app</code>, which reports <code>destroy_on_ttl</code> and <code>autowake</code>.</li>
 <li>The call returns at once. Poll <code>get_task</code> with the returned task id until
 the state is <code>Finished</code> or <code>Failed</code>.</li>
 </ul>
