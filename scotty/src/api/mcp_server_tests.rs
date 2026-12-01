@@ -103,6 +103,7 @@ async fn add_atelier_app(state: &AppState) {
         ),
         generated_parameters: vec!["HASH_SALT".into()],
         basic_auth: Some(("user".into(), "basic-auth-pw".into())),
+        autowake: true,
         ..Default::default()
     };
     state
@@ -263,6 +264,8 @@ async fn get_and_list_apps_show_no_environment_values() {
     .await;
     assert!(!is_error(&app), "{app}");
     assert_eq!(app["structuredContent"]["blueprint"], "atelier");
+    assert_eq!(app["structuredContent"]["autowake"], true);
+    assert_eq!(app["structuredContent"]["destroy_on_ttl"], false);
     assert_eq!(
         app["structuredContent"]["urls"],
         json!(["http://edge.atelier-demo.test.local"])
@@ -272,6 +275,7 @@ async fn get_and_list_apps_show_no_environment_values() {
         listed["structuredContent"]["apps"][0]["name"],
         "atelier-demo"
     );
+    assert_eq!(listed["structuredContent"]["apps"][0]["autowake"], true);
     for result in [&app, &listed] {
         let raw = result.to_string();
         for secret in [
@@ -480,6 +484,60 @@ async fn existing_name_is_refused_not_overwritten() {
     assert!(is_error(&result), "{result}");
     assert!(text(&result).contains("already exists"), "{result}");
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+}
+
+/// The input as `create_app` would deserialize it.
+fn create_input(arguments: Value) -> crate::api::mcp::CreateAppInput {
+    serde_json::from_value(arguments).unwrap()
+}
+
+#[tokio::test]
+async fn destroy_on_ttl_and_autowake_reach_the_settings_like_the_cli_flags() {
+    let (_server, state) = scotty().await;
+    let request = crate::api::mcp::create_request(
+        &state,
+        "identifier:admin",
+        create_input(json!({"blueprint": "static-html", "app_name": "a",
+            "ttl": "1h", "basic_auth": {"user": "u", "password": "p"},
+            "destroy_on_ttl": true, "autowake": true})),
+    )
+    .unwrap();
+    // What `scottyctl app:create --ttl 1h --basic-auth u:p --destroy-on-ttl
+    // --autowake` sends.
+    assert!(request.settings.destroy_on_ttl);
+    assert!(request.settings.autowake);
+    assert_eq!(
+        request.settings.basic_auth,
+        Some(("u".to_string(), "p".to_string()))
+    );
+
+    let defaults = crate::api::mcp::create_request(
+        &state,
+        "identifier:admin",
+        create_input(json!({"blueprint": "static-html", "app_name": "a"})),
+    )
+    .unwrap();
+    assert!(!defaults.settings.destroy_on_ttl);
+    assert!(!defaults.settings.autowake);
+}
+
+#[tokio::test]
+async fn autowake_without_basic_auth_is_refused() {
+    let (server, state) = scotty().await;
+    let result = call(
+        &server,
+        ADMIN_TOKEN,
+        "create_app",
+        json!({"blueprint": "static-html", "autowake": true,
+               "files": [{"path": "html/index.html", "content": "hi"}]}),
+    )
+    .await;
+    assert!(is_error(&result), "{result}");
+    assert!(
+        text(&result).contains("autowake requires basic auth"),
+        "{result}"
+    );
+    assert!(app_dirs(&state).is_empty());
 }
 
 #[test]
@@ -874,6 +932,13 @@ async fn create_app_offers_the_callers_create_scopes() {
         "{admin}"
     );
     assert_eq!(admin["properties"]["scope"]["type"], "string", "{admin}");
+    for flag in ["destroy_on_ttl", "autowake"] {
+        assert_eq!(admin["properties"][flag]["type"], "boolean", "{admin}");
+    }
+    assert!(admin["properties"]["autowake"]["description"]
+        .as_str()
+        .unwrap()
+        .contains("`basic_auth`"));
     assert!(!admin["required"]
         .as_array()
         .is_some_and(|r| r.contains(&json!("scope"))));

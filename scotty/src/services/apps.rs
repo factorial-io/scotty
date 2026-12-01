@@ -53,7 +53,8 @@ fn existing_app_settings(root_folder: &str, app_name: &str) -> anyhow::Result<Op
 /// use Scotty's registry credentials (registry), or make Scotty send requests
 /// to arbitrary URLs (notify).
 ///
-/// Allowed: TTL, basic auth, robots, allowlisted middlewares. The domain is
+/// Allowed: TTL, destroy on TTL, basic auth, autowake (which needs basic
+/// auth), robots, allowlisted middlewares. The domain is
 /// always derived from the app name.
 fn blueprint_only_violations(payload: &CreateAppRequest) -> Vec<&'static str> {
     let settings = &payload.settings;
@@ -629,10 +630,12 @@ mod tests {
         };
         let none = serde_json::json!([]);
 
-        // TTL, basic auth, robots, middlewares and the domain are fine.
+        // TTL, destroy on TTL, basic auth, autowake, robots, middlewares
+        // and the domain are fine.
         let harmless = request(
             serde_json::json!({
                 "time_to_live": {"Days": 1}, "basic_auth": ["u", "p"],
+                "destroy_on_ttl": true, "autowake": true,
                 "disallow_robots": false, "middlewares": ["x"], "domain": "evil.org",
             }),
             none.clone(),
