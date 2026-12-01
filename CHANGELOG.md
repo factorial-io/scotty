@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.8.0](https://github.com/factorial-io/scotty/compare/v0.7.0...v0.8.0) (2026-12-01)
+
+
+### Features
+
+* **mcp:** expose destroy_on_ttl and autowake in create_app and app summaries ([#1037](https://github.com/factorial-io/scotty/issues/1037)) ([a4e3c26](https://github.com/factorial-io/scotty/commit/a4e3c26dc2026233a24fe732ca5d7111e19584ce))
+
 ## [0.7.0](https://github.com/factorial-io/scotty/compare/v0.6.0...v0.7.0) (2026-11-27)
 
 
