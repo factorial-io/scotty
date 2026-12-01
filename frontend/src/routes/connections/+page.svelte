@@ -89,39 +89,36 @@
 				<tbody>
 					{#each connections as connection (connection.id)}
 						<tr>
-							<td
-								><b>{connection.client_name}</b>
-								<span class="tag">{connection.kind}</span></td
-							>
+							<td>
+								<b>{connection.client_name}</b>
+								<span class="tag">{connection.kind}</span>
+							</td>
 							<td class="mono">{connection.redirect_host}</td>
 							<td class="mono">{connection.scope}</td>
-							<td class="num mono"
-								>{connection.last_used_at
+							<td class="num mono">
+								{connection.last_used_at
 									? formatRelativeTime($time, connection.last_used_at)
-									: 'never'}</td
-							>
+									: 'never'}
+							</td>
 							<td class="num">
 								{#if soon(connection.expires_at)}
-									<span class="st warn"
-										><Icon
+									<span class="st warn">
+										<Icon
 											icon="ph:warning"
 											class="ic sm"
 											aria-hidden="true"
-										/><span class="w"
-											>{formatRelativeTime(
-												$time,
-												connection.expires_at
-											)}</span
-										></span
-									>
+										/><span class="w">
+											{formatRelativeTime($time, connection.expires_at)}
+										</span>
+									</span>
 								{:else}
 									<span class="mono">{connection.expires_at.slice(0, 10)}</span>
 								{/if}
 							</td>
 							<td class="num">
-								<button class="btn outline sm" onclick={() => revoke(connection)}
-									>Revoke</button
-								>
+								<button class="btn outline sm" onclick={() => revoke(connection)}>
+									Revoke
+								</button>
 							</td>
 						</tr>
 					{/each}

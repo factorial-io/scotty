@@ -104,8 +104,10 @@
 				class="link meta"
 				href="{data.service.use_tls ? 'https' : 'http'}://{domain}"
 				target="_blank"
-				rel="external">{domain}</a
+				rel="external"
 			>
+				{domain}
+			</a>
 		{/each}
 	</div>
 </div>
@@ -115,10 +117,10 @@
 		<Icon icon="ph:info" class="ic" aria-hidden="true" />
 		<div class="txt">
 			<b>The container has stopped</b>
-			<span
-				>Showing the logs it wrote before it exited. Live follow starts again once the app
-				runs.</span
-			>
+			<span>
+				Showing the logs it wrote before it exited. Live follow starts again once the app
+				runs.
+			</span>
 		</div>
 	</div>
 {/if}

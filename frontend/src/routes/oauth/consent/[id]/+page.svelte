@@ -107,8 +107,10 @@
 			<button
 				class="btn filled primary"
 				onclick={() => decide(true)}
-				disabled={busy || !approvable}>Approve</button
+				disabled={busy || !approvable}
 			>
+				Approve
+			</button>
 		</div>
 	{/if}
 </AuthFrame>

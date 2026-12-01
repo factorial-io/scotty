@@ -410,9 +410,9 @@
 								onchange={(e) => pick(e.currentTarget, 'folder')}
 							/>
 						</label>
-						{#if upload}<span class="meta"
-								>{upload.label}: {upload.mapped.files.length} files</span
-							>{/if}
+						{#if upload}<span class="meta">
+								{upload.label}: {upload.mapped.files.length} files
+							</span>{/if}
 					</div>
 					<p class="help">Pick the folder that contains your site.</p>
 					<p class="help">
@@ -432,9 +432,9 @@
 					{/if}
 					{#if upload?.mapped.unmatched.length}
 						<p class="help err">
-							Not accepted by the blueprint: <span class="mono"
-								>{upload.mapped.unmatched.join(', ')}</span
-							>
+							Not accepted by the blueprint: <span class="mono">
+								{upload.mapped.unmatched.join(', ')}
+							</span>
 						</p>
 					{/if}
 					{#if matched && missing.length}

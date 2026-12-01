@@ -71,8 +71,9 @@
 					class="pill"
 					aria-pressed={statusFilter === f}
 					onclick={() => (statusFilter = f)}
-					>{f}<span class="mono">{counts[f]}</span></button
 				>
+					{f}<span class="mono">{counts[f]}</span>
+				</button>
 			{/each}
 		</div>
 		<label class="field">
@@ -93,24 +94,24 @@
 				<thead>
 					<tr>
 						<th style="width:1px"><span class="sr-only">Action</span></th>
-						<th
-							><TableHeaderSort
+						<th>
+							<TableHeaderSort
 								onsetSort={(e) => (sortBy = e.sortBy as SortKey)}
 								{sortBy}
 								key="name"
 								name="Name"
-							/></th
-						>
+							/>
+						</th>
 						<th>Services</th>
 						<!-- ponytail: fixed Status width so a running task's changing progress text does not re-flow the table -->
-						<th style="width:14rem"
-							><TableHeaderSort
+						<th style="width:14rem">
+							<TableHeaderSort
 								onsetSort={(e) => (sortBy = e.sortBy as SortKey)}
 								{sortBy}
 								key="status"
 								name="Status"
-							/></th
-						>
+							/>
+						</th>
 						<th class="num">Last started</th>
 					</tr>
 				</thead>
@@ -119,13 +120,14 @@
 						{@const linked = app.services.filter((s) => s.domains.length > 0)}
 						<tr>
 							<td><StartStopAppAction {app} /></td>
-							<td
-								><a
+							<td>
+								<a
 									class="link name"
 									href={resolve('/dashboard/[slug]', { slug: app.name })}
-									>{app.name}</a
-								></td
-							>
+								>
+									{app.name}
+								</a>
+							</td>
 							<td>
 								<div class="svcs">
 									{#each linked as service (service.service)}

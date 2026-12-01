@@ -119,9 +119,9 @@
 			</div>
 		{/if}
 		<p class="sub2">
-			Enter the code shown in your terminal after running <span class="mono"
-				>scottyctl auth:login</span
-			>.
+			Enter the code shown in your terminal after running <span class="mono">
+				scottyctl auth:login
+			</span>.
 		</p>
 		<form {onsubmit} style="display:flex;flex-direction:column;gap:20px">
 			<input

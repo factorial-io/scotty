@@ -226,9 +226,9 @@
 		{#if taskId}<div class="progress-center"><TaskProgress {taskId} /></div>{/if}
 		<div class="acts">
 			{#if taskId}
-				<a href={resolve('/tasks/[slug]', { slug: taskId })} class="btn outline"
-					>Show task</a
-				>
+				<a href={resolve('/tasks/[slug]', { slug: taskId })} class="btn outline">
+					Show task
+				</a>
 			{:else}
 				<a href={resolve('/dashboard')} class="btn outline">Go to dashboard</a>
 			{/if}
@@ -250,8 +250,10 @@
 			<div class="acts">
 				<a
 					href={resolve('/dashboard/[slug]', { slug: data.appName })}
-					class="btn filled primary">View in dashboard</a
+					class="btn filled primary"
 				>
+					View in dashboard
+				</a>
 			</div>
 		{/if}
 	{:else if state === 'starting'}

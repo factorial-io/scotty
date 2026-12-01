@@ -19,9 +19,9 @@
 	<div class="dh">
 		<h2 id="error-dialog-title" style="color: var(--color-status-error)">Action failed</h2>
 		<form method="dialog">
-			<button class="ibtn" aria-label="Close"
-				><Icon icon="ph:x" width="24" height="24" /></button
-			>
+			<button class="ibtn" aria-label="Close">
+				<Icon icon="ph:x" width="24" height="24" />
+			</button>
 		</form>
 	</div>
 	<div class="db"><p style="margin:0">{$errorMessage}</p></div>

@@ -133,9 +133,9 @@
 						active={section === 'tasks'}
 						{rail}
 					>
-						{#snippet count()}<span class="count" class:urgent={$runningTaskCount > 0}
-								>{$runningTaskCount ? `${$runningTaskCount} running` : ''}</span
-							>{/snippet}
+						{#snippet count()}<span class="count" class:urgent={$runningTaskCount > 0}>
+								{$runningTaskCount ? `${$runningTaskCount} running` : ''}
+							</span>{/snippet}
 					</NavItem>
 					<div class="grp">Access</div>
 					<NavItem
@@ -145,8 +145,9 @@
 						active={section === 'connections'}
 						{rail}
 					>
-						{#snippet count()}<span class="count">{$connectionCount ?? ''}</span
-							>{/snippet}
+						{#snippet count()}<span class="count">
+								{$connectionCount ?? ''}
+							</span>{/snippet}
 					</NavItem>
 					<NavItem
 						href="/rapidoc"
@@ -155,13 +156,9 @@
 						external
 						{rail}
 					>
-						{#snippet count()}<span class="count ext"
-								><Icon
-									icon="ph:arrow-square-out"
-									class="ic sm"
-									aria-hidden="true"
-								/></span
-							>{/snippet}
+						{#snippet count()}<span class="count ext">
+								<Icon icon="ph:arrow-square-out" class="ic sm" aria-hidden="true" />
+							</span>{/snippet}
 					</NavItem>
 				</nav>
 			</Tooltip.Provider>

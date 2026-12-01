@@ -46,9 +46,9 @@
 		</div>
 		<div class="df">
 			<form method="dialog">
-				<button class="btn outline" bind:this={safeButton}
-					>{$pendingConfirm.cancelLabel ?? 'Keep it'}</button
-				>
+				<button class="btn outline" bind:this={safeButton}>
+					{$pendingConfirm.cancelLabel ?? 'Keep it'}
+				</button>
 			</form>
 			<button class="btn danger" onclick={confirm}>
 				<Icon icon="ph:trash" width="24" height="24" />{$pendingConfirm.confirmLabel}

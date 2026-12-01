@@ -138,26 +138,22 @@
 										: 'ph:play'}
 								class="ic sm {busy && current_action !== null ? 'spin' : ''}"
 								aria-hidden="true"
-							/>{running ? 'Stop' : 'Run'}</button
-						>
+							/>{running ? 'Stop' : 'Run'}
+						</button>
 						<button
 							class="btn outline"
 							disabled={busy}
 							on:click={() => handleClick('Rebuild')}
 						>
-							<Icon
-								icon="ph:hammer"
-								class="ic sm"
-								aria-hidden="true"
-							/>Rebuild</button
-						>
+							<Icon icon="ph:hammer" class="ic sm" aria-hidden="true" />Rebuild
+						</button>
 						<button
 							class="btn outline"
 							disabled={busy}
 							on:click={() => handleClick('Purge')}
 						>
-							<Icon icon="ph:broom" class="ic sm" aria-hidden="true" />Purge</button
-						>
+							<Icon icon="ph:broom" class="ic sm" aria-hidden="true" />Purge
+						</button>
 					{/if}
 					<CustomActionsDropdown app={data} canManage={permissions.manage} />
 					{#if canDestroy}
@@ -190,12 +186,12 @@
 		<AppStatusPill status={data.status} />
 		<AppConnectivityPill connectivity={data.load_balancer_connectivity} />
 		{#if data.settings?.time_to_live}
-			<span class="tag"
-				><Icon icon="ph:clock" class="ic sm" aria-hidden="true" />{formatLifetime(
+			<span class="tag">
+				<Icon icon="ph:clock" class="ic sm" aria-hidden="true" />{formatLifetime(
 					data,
 					$time
-				)}</span
-			>
+				)}
+			</span>
 		{/if}
 		{#if data.settings?.app_blueprint}
 			<span class="tag">Blueprint: {data.settings.app_blueprint}</span>
@@ -211,11 +207,13 @@
 		<Icon icon="ph:warning" class="ic" aria-hidden="true" />
 		<div class="txt">
 			<b>Scotty does not manage this app</b>
-			<span
-				>It was started outside of Scotty, so it can only be listed. Recreate it with <span
-					class="mono">scottyctl app:create</span
-				> to manage it here.</span
-			>
+			<span>
+				It was started outside of Scotty, so it can only be listed. Recreate it with <span
+					class="mono"
+				>
+					scottyctl app:create
+				</span> to manage it here.
+			</span>
 		</div>
 	</div>
 {/if}
@@ -224,22 +222,23 @@
 	<div class="banner">
 		<Icon icon="ph:spinner" class="ic spin" aria-hidden="true" />
 		<div class="txt">
-			<b
-				>{operationTitle(data.operation.operation, data.name) ??
+			<b>
+				{operationTitle(data.operation.operation, data.name) ??
 					`${cap(data.operation.operation)} running`}, started <TimeAgo
 					dateString={data.operation.started_at}
-				/></b
-			>
-			<span
-				>Actions are paused until it finishes.
+				/>
+			</b>
+			<span>
+				Actions are paused until it finishes.
 				{#if data.operation.task_id}
 					<a
 						class="link"
 						href={resolve('/tasks/[slug]', { slug: data.operation.task_id })}
-						>Follow the task output</a
 					>
-				{/if}</span
-			>
+						Follow the task output
+					</a>
+				{/if}
+			</span>
 			{#if data.operation.task_id}
 				<TaskProgress taskId={data.operation.task_id} details />
 			{/if}
@@ -250,9 +249,10 @@
 <section class="sec">
 	<div class="sec-h">
 		<h2>Services</h2>
-		<span class="meta"
-			>{data.services.length} {data.services.length === 1 ? 'container' : 'containers'}</span
-		>
+		<span class="meta">
+			{data.services.length}
+			{data.services.length === 1 ? 'container' : 'containers'}
+		</span>
 	</div>
 	<div class="tw">
 		<table>
@@ -269,8 +269,10 @@
 									href={resolve('/dashboard/[slug]/[service]', {
 										slug: data.name,
 										service: service.service
-									})}>{service.service}</a
+									})}
 								>
+									{service.service}
+								</a>
 							{:else}
 								{service.service}
 							{/if}
@@ -284,8 +286,10 @@
 									class:muted={service.status !== 'Running'}
 									href="{service.use_tls ? 'https' : 'http'}://{domain}"
 									target="_blank"
-									rel="external">{domain}</a
-								><br />
+									rel="external"
+								>
+									{domain}
+								</a><br />
 							{:else}
 								<span class="meta">—</span>
 							{/each}
