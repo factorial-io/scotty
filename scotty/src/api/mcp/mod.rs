@@ -604,7 +604,7 @@ impl ScottyMcp {
 /// The create request for `input`: only templated blueprints, payload
 /// decoded and capped by `api.create_app_max_size`, a generated name
 /// when none is given.
-pub(crate) fn create_request(
+pub(super) fn create_request(
     state: &SharedAppState,
     user_id: &str,
     input: CreateAppInput,
@@ -679,8 +679,8 @@ pub(crate) fn create_request(
             app_blueprint: Some(input.blueprint),
             time_to_live,
             basic_auth: input.basic_auth.map(|b| (b.user, b.password)),
-            // `apps::create` refuses autowake without basic auth.
             destroy_on_ttl: input.destroy_on_ttl,
+            // `apps::create` refuses autowake without basic auth.
             autowake: input.autowake,
             ..AppSettings::default()
         },
