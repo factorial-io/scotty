@@ -175,24 +175,28 @@
 				onkeydown={onSearchKeydown}
 			/>
 			{#if query}
-				<span class="mono" aria-live="polite"
-					>{matches.length ? `${current + 1}/${matches.length}` : 'No match'}</span
-				>
+				<span class="mono" aria-live="polite">
+					{matches.length ? `${current + 1}/${matches.length}` : 'No match'}
+				</span>
 			{/if}
 			<button
 				class="ibtn"
 				type="button"
 				aria-label="Previous match"
 				disabled={!matches.length}
-				onclick={() => goMatch(-1)}><Icon icon="ph:caret-up" class="ic sm" /></button
+				onclick={() => goMatch(-1)}
 			>
+				<Icon icon="ph:caret-up" class="ic sm" />
+			</button>
 			<button
 				class="ibtn"
 				type="button"
 				aria-label="Next match"
 				disabled={!matches.length}
-				onclick={() => goMatch(1)}><Icon icon="ph:caret-down" class="ic sm" /></button
+				onclick={() => goMatch(1)}
 			>
+				<Icon icon="ph:caret-down" class="ic sm" />
+			</button>
 		</label>
 		<div
 			class="pills"
@@ -232,23 +236,29 @@
 				aria-pressed={showTs}
 				title="Show timestamps"
 				aria-label="Show timestamps"
-				onclick={() => (showTs = !showTs)}><Icon icon="ph:clock" class="ic" /></button
+				onclick={() => (showTs = !showTs)}
 			>
+				<Icon icon="ph:clock" class="ic" />
+			</button>
 			<button
 				class="ibtn"
 				type="button"
 				aria-pressed={wrap}
 				title="Wrap long lines"
 				aria-label="Wrap long lines"
-				onclick={() => (wrap = !wrap)}><Icon icon="ph:text-align-left" class="ic" /></button
+				onclick={() => (wrap = !wrap)}
 			>
+				<Icon icon="ph:text-align-left" class="ic" />
+			</button>
 			<button
 				class="ibtn"
 				type="button"
 				title="Copy visible lines"
 				aria-label="Copy visible lines"
-				onclick={copy}><Icon icon="ph:copy" class="ic" /></button
+				onclick={copy}
 			>
+				<Icon icon="ph:copy" class="ic" />
+			</button>
 			<button
 				class="ibtn"
 				type="button"
@@ -256,11 +266,9 @@
 				aria-label={expanded ? 'Leave full screen' : 'Expand'}
 				aria-pressed={expanded}
 				onclick={() => (expanded = !expanded)}
-				><Icon
-					icon={expanded ? 'ph:arrows-in-simple' : 'ph:arrows-out-simple'}
-					class="ic"
-				/></button
 			>
+				<Icon icon={expanded ? 'ph:arrows-in-simple' : 'ph:arrows-out-simple'} class="ic" />
+			</button>
 		</div>
 	</div>
 
@@ -279,11 +287,13 @@
 			<div class="ln" class:e={lvl === 'error'} class:w={lvl === 'warn'}>
 				<span class="n">{Number(line.sequence) + 1}</span>
 				<span class="ts">{formatTime(line.timestamp)}</span>
-				<span
-					>{#each splitForHighlight(line.content, query) as seg (seg.start)}{#if seg.match}<mark
-								class:cur={isCurrent(i, seg.start)}>{seg.text}</mark
-							>{:else}{seg.text}{/if}{/each}</span
-				>
+				<span>
+					{#each splitForHighlight(line.content, query) as seg (seg.start)}{#if seg.match}<mark
+								class:cur={isCurrent(i, seg.start)}
+							>
+								{seg.text}
+							</mark>{:else}{seg.text}{/if}{/each}
+				</span>
 			</div>
 		{/each}
 	</div>

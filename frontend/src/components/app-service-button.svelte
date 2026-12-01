@@ -23,10 +23,11 @@
 		href={url(domain)}
 		target="_blank"
 		rel="external"
-		>{property === 'domain' ? domain : service.service}<Icon
+	>
+		{property === 'domain' ? domain : service.service}<Icon
 			icon="ph:arrow-square-out"
 			class="ic sm"
 			aria-hidden="true"
-		/></a
-	>
+		/>
+	</a>
 {/each}

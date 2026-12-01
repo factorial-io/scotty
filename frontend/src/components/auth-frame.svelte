@@ -19,8 +19,8 @@
 	</div>
 	<div class="auth-foot">
 		<span>Scotty v{$siteInfo.version}</span>
-		<a class="link" href="https://factorial.io/" target="_blank" rel="noopener"
-			>Brought to you by Factorial.io</a
-		>
+		<a class="link" href="https://factorial.io/" target="_blank" rel="noopener">
+			Brought to you by Factorial.io
+		</a>
 	</div>
 </div>

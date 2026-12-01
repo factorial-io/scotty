@@ -90,9 +90,9 @@
 			{#if !data.app_name}
 				<span class="meta">—</span>
 			{:else if appExists}
-				<a class="link" href={resolve('/dashboard/[slug]', { slug: data.app_name })}
-					>{data.app_name}</a
-				>
+				<a class="link" href={resolve('/dashboard/[slug]', { slug: data.app_name })}>
+					{data.app_name}
+				</a>
 			{:else}
 				{data.app_name} <span class="meta">(destroyed)</span>
 			{/if}
