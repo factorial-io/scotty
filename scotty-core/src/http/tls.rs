@@ -23,6 +23,8 @@ pub fn ensure_crypto_provider() {
     INIT.call_once(|| {
         // Ignore the result: an `Err` only means a provider was already
         // installed (e.g. by another entry point), which is exactly what we want.
+        // rustls 0.23.48+ deprecates this (no PQ support); ring has no replacement and we pin ring on purpose.
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
     });
 }
