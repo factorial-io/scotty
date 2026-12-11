@@ -86,8 +86,13 @@ pub fn require_permission(
             // Admin permissions are global. Routes without an app in the path
             // (e.g. pending custom actions across all apps) need the
             // permission in at least one of the user's scopes.
-            let is_global_permission =
-                matches!(permission, Permission::AdminRead | Permission::AdminWrite);
+            let is_global_permission = matches!(
+                permission,
+                Permission::AdminRead
+                    | Permission::AdminWrite
+                    | Permission::BlueprintManage
+                    | Permission::BlueprintApprove
+            );
             let app_name = (!is_global_permission)
                 .then(|| extract_app_name_from_request(&req))
                 .flatten();

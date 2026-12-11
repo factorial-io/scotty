@@ -51,6 +51,8 @@ Creating an app that already exists updates it. That also requires create rights
 **Global Permissions** (not tied to specific apps):
 - `admin_read` - Read authorization configuration (scopes, roles, assignments, permissions). Also shows tasks without an app or of apps not yet in any scope (such as a failed create), and all tasks of the apps in the scopes where you hold it
 - `admin_write` - Modify authorization configuration (create/update scopes, roles, assignments)
+- `blueprint_manage` - Upload, re-upload and delete uploaded blueprints. An uploaded blueprint runs its own compose file on the Docker host: grant this to very few people
+- `blueprint_approve` - Approve, reject and revoke uploaded blueprints. Nobody can approve their own upload
 
 ### Roles
 

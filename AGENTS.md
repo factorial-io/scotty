@@ -73,7 +73,7 @@ cd apps/traefik && docker compose up -d
 
 RBAC with one decision point. Config: `config/casbin/policy.yaml` (validated at load: undefined roles or scopes in assignments stop startup). Implementation: `scotty/src/services/authorization/` — `policy.rs` (compile, `grants_for`), `decision.rs` (`decide`), `service.rs` (snapshots, `require`). Enforce with `auth_service.require(user, action, target)` or `decide`; never evaluate permissions elsewhere. Tests: `scotty/tests/authorization_*_test.rs`.
 
-**Permissions**: `view`, `manage`, `create`, `create:<blueprint>` (only that blueprint, no own compose), `destroy`, `shell`, `logs`, `admin_read`, `admin_write`, `action_read`, `action_write`, `action_manage`, `action_approve`
+**Permissions**: `view`, `manage`, `create`, `create:<blueprint>` (only that blueprint, no own compose), `destroy`, `shell`, `logs`, `admin_read`, `admin_write`, `action_read`, `action_write`, `action_manage`, `action_approve`, `blueprint_manage`, `blueprint_approve` (global; upload and review blueprints at runtime)
 
 **Assignment matching** (union): a user holds everything from their exact email or identifier entry, their domain pattern (`@factorial.io`) and the wildcard (`*`); no entry hides another. Domain patterns match only that domain, not subdomains. Emails are case-insensitive, identifiers case-sensitive. An app in no scope and an assignment with `scopes: []` grant nothing.
 
@@ -103,6 +103,7 @@ assignments:
 - `admin:` scopes:\*, roles:\*, assignments:\*, permissions:\*
 - `auth:` login, logout, status, refresh
 - `blueprint:` list, info
+- `admin:blueprints:` upload, list, get, approve, reject, revoke, delete
 - `notify:` add, remove
 - `completion`, `test`
 

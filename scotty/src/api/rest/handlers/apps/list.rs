@@ -203,6 +203,9 @@ mod tests {
                 settings.shell.clone(),
             ),
             task_output_service: crate::tasks::output_streaming::TaskOutputStreamingService::new(),
+            blueprints: std::sync::Arc::new(
+                crate::services::blueprints::BlueprintRegistry::from_settings(&settings.apps),
+            ),
             settings,
             next_app_check: Arc::new(std::sync::atomic::AtomicI64::new(0)),
             app_locks: Default::default(),

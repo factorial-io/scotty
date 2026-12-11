@@ -156,6 +156,10 @@ pub struct AppBlueprint {
     /// Path prefixes the load balancer refuses for apps from this blueprint.
     #[serde(default)]
     pub blocked_paths: Vec<String>,
+    /// An uploaded blueprint that was revoked: no new apps, but existing apps
+    /// still resolve its hooks and actions. Never read from or written to YAML.
+    #[serde(skip)]
+    pub revoked: bool,
 }
 
 /// The parts of a templated blueprint (`config/blueprints/<name>/`).
@@ -289,7 +293,8 @@ pub fn load_blueprint_dirs(
     Ok(())
 }
 
-fn load_blueprint_dir(path: &std::path::Path) -> Result<AppBlueprint, String> {
+/// Loads one templated blueprint directory, with the same checks as at startup.
+pub fn load_blueprint_dir(path: &std::path::Path) -> Result<AppBlueprint, String> {
     let yaml = std::fs::read_to_string(path.join("blueprint.yaml"))
         .map_err(|e| format!("cannot read blueprint.yaml: {e}"))?;
     let mut blueprint: AppBlueprint =

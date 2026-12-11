@@ -30,7 +30,8 @@ fn get_blueprint(
     };
     match &settings.app_blueprint {
         Some(blueprint_name) => {
-            let blueprint = app_state.settings.apps.blueprints.get(blueprint_name);
+            let blueprints = app_state.blueprints.snapshot();
+            let blueprint = blueprints.get(blueprint_name);
 
             if blueprint.is_none() {
                 return Err(AppError::AppBlueprintMismatch(blueprint_name.to_string()));

@@ -253,6 +253,34 @@ assignments:
     }
 
     #[test]
+    fn blueprint_permissions_are_global() {
+        let policy = Policy::compile(config(
+            r#"
+scopes:
+  alpha: { description: Alpha, created_at: 2024-01-01T00:00:00Z }
+roles:
+  approver: { permissions: [blueprint_approve], description: approve }
+assignments:
+  bob@example.com:
+    - { role: approver, scopes: [alpha] }
+"#,
+        ))
+        .unwrap();
+        let decide = |permission| {
+            policy
+                .decide(
+                    &apps(),
+                    "bob@example.com",
+                    Action::Permission(permission),
+                    Target::Global,
+                )
+                .is_allowed()
+        };
+        assert!(decide(Permission::BlueprintApprove));
+        assert!(!decide(Permission::BlueprintManage));
+    }
+
+    #[test]
     fn global_means_in_any_scope() {
         assert!(allowed(ANN, MANAGE, Target::Global));
         assert!(!allowed(

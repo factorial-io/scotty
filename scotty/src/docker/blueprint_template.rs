@@ -712,6 +712,7 @@ mod tests {
             template: Some(atelier()),
             templated: true,
             blocked_paths: vec![],
+            revoked: false,
         };
         let (first, _) = apply(
             Some(&bp),

@@ -22,6 +22,13 @@ pub struct Apps {
     /// Path prefixes the load balancer refuses for every app.
     #[serde(default)]
     pub blocked_paths: Vec<String>,
+    /// Where uploaded blueprints are stored; must be on a persistent volume.
+    #[serde(default = "default_blueprint_upload_dir")]
+    pub blueprint_upload_dir: String,
+}
+
+fn default_blueprint_upload_dir() -> String {
+    "data/blueprints".to_string()
 }
 
 fn default_max_operation_duration() -> SchedulerInterval {
@@ -115,6 +122,7 @@ impl Default for Apps {
             blueprint_domain_suffixes: HashMap::new(),
             max_operation_duration: default_max_operation_duration(),
             blocked_paths: Vec::new(),
+            blueprint_upload_dir: default_blueprint_upload_dir(),
         }
     }
 }

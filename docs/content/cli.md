@@ -543,6 +543,29 @@ scottyctl --server <SERVER> --access-token <TOKEN> blueprint:info <BLUEPRINT>
 
 This command displays detailed information about a specific blueprint, including its configuration, services, and required parameters.
 
+## Uploaded blueprints
+
+Admins can upload templated blueprints. See the
+[configuration documentation](configuration.html#uploaded-blueprints) for the
+review rules and the compose deny list.
+
+```shell
+# Upload or re-upload a blueprint directory (blueprint_manage)
+scottyctl admin:blueprints:upload <NAME> <DIRECTORY>
+
+# List uploaded blueprints, show one with its files (blueprint_manage or blueprint_approve)
+scottyctl admin:blueprints:list
+scottyctl admin:blueprints:get <NAME> [--show-files]
+
+# Review (blueprint_approve, not the uploader)
+scottyctl admin:blueprints:approve <NAME> --comment "Reviewed"
+scottyctl admin:blueprints:reject <NAME> --comment "Mounts the host"
+scottyctl admin:blueprints:revoke <NAME> --comment "No longer allowed"
+
+# Delete (blueprint_manage); refused while an app uses it
+scottyctl admin:blueprints:delete <NAME>
+```
+
 ## Custom Actions
 
 Custom actions allow you to define and execute arbitrary commands on app services. They support an approval workflow for security control.

@@ -26,6 +26,8 @@ apps:
     root_folder: "./apps" # Path to the folder where the apps are stored
     # Operations (create, run, rebuild, ...) running longer than this are aborted.
     max_operation_duration: "1h"
+    # Uploaded blueprints are stored here; keep it on a persistent volume.
+    blueprint_upload_dir: "data/blueprints"
 docker:
     connection: local # local, socket or http, see bollard docs
     registries:

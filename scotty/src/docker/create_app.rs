@@ -83,17 +83,12 @@ async fn validate_app(
         }
     }
 
+    let blueprints = app_state.blueprints.snapshot();
     if let Some(app_blueprint) = &settings.app_blueprint {
-        if !app_state
-            .settings
-            .apps
-            .blueprints
-            .contains_key(app_blueprint)
-        {
+        // A revoked upload takes no new apps.
+        let Some(app_blueprint) = blueprints.get(app_blueprint).filter(|b| !b.revoked) else {
             return Err(AppError::AppBlueprintNotFound(app_blueprint.clone()).into());
-        }
-
-        let app_blueprint = &app_state.settings.apps.blueprints[app_blueprint];
+        };
 
         // Check if docker-compose services match required services
         let required_services = &app_blueprint.required_services;
@@ -177,10 +172,11 @@ pub async fn create_app(
         lock,
     } = request;
     info!("Creating app: {}", app_name);
+    let blueprints = app_state.blueprints.snapshot();
     let blueprint = settings
         .app_blueprint
         .as_ref()
-        .and_then(|b| app_state.settings.apps.blueprints.get(b));
+        .and_then(|b| blueprints.get(b));
     let root_directory = app_state.settings.apps.root_folder.clone();
     let app_folder = slugify(app_name);
     let root_directory = format!("{root_directory}/{app_folder}");

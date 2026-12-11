@@ -24,6 +24,10 @@ pub enum Permission {
     ActionManage,
     /// Permission to approve/reject pending custom actions (admin-level)
     ActionApprove,
+    /// Permission to upload and delete blueprints (global)
+    BlueprintManage,
+    /// Permission to approve, reject and revoke uploaded blueprints (global)
+    BlueprintApprove,
 }
 
 impl Permission {
@@ -40,6 +44,8 @@ impl Permission {
             Permission::ActionWrite,
             Permission::ActionManage,
             Permission::ActionApprove,
+            Permission::BlueprintManage,
+            Permission::BlueprintApprove,
             Permission::AdminRead,
             Permission::AdminWrite,
         ]
@@ -60,6 +66,8 @@ impl Permission {
             Permission::ActionWrite => "action_write",
             Permission::ActionManage => "action_manage",
             Permission::ActionApprove => "action_approve",
+            Permission::BlueprintManage => "blueprint_manage",
+            Permission::BlueprintApprove => "blueprint_approve",
         }
     }
 
@@ -79,6 +87,8 @@ impl Permission {
             "action_write" => Some(Permission::ActionWrite),
             "action_manage" => Some(Permission::ActionManage),
             "action_approve" => Some(Permission::ActionApprove),
+            "blueprint_manage" => Some(Permission::BlueprintManage),
+            "blueprint_approve" => Some(Permission::BlueprintApprove),
             _ => None,
         }
     }
@@ -96,6 +106,16 @@ mod tests {
         assert!(all.contains(&Permission::ActionWrite));
         assert!(all.contains(&Permission::ActionManage));
         assert!(all.contains(&Permission::ActionApprove));
+    }
+
+    #[test]
+    fn test_blueprint_permissions_round_trip() {
+        for perm in [Permission::BlueprintManage, Permission::BlueprintApprove] {
+            assert!(Permission::all().contains(&perm));
+            assert_eq!(Permission::from_str(perm.as_str()), Some(perm));
+        }
+        assert_eq!(Permission::BlueprintManage.as_str(), "blueprint_manage");
+        assert_eq!(Permission::BlueprintApprove.as_str(), "blueprint_approve");
     }
 
     #[test]
