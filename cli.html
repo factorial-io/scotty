@@ -139,6 +139,10 @@
         <span class="Nav-listItemLinkLabel"> Get blueprint details</span>
       </a></li>
                                       <li class="Nav-listItem" style="--level: 1">
+            <a href="/cli.html#uploaded-blueprints" class="Nav-listItemLink">
+        <span class="Nav-listItemLinkLabel"> Uploaded blueprints</span>
+      </a></li>
+                                      <li class="Nav-listItem" style="--level: 1">
             <a href="/cli.html#custom-actions" class="Nav-listItemLink">
         <span class="Nav-listItemLinkLabel"> Custom Actions</span>
       </a></li>
@@ -684,6 +688,29 @@ It will also delete the used images if they are not used somewhere else.</p>
       </a> Get blueprint details</h2>
 <pre class="language-shell"><code class="language-shell">scottyctl <span class="token parameter variable">--server</span> <span class="token operator">&lt;</span>SERVER<span class="token operator">&gt;</span> --access-token <span class="token operator">&lt;</span>TOKEN<span class="token operator">&gt;</span> blueprint:info <span class="token operator">&lt;</span>BLUEPRINT<span class="token operator">&gt;</span></code></pre>
 <p>This command displays detailed information about a specific blueprint, including its configuration, services, and required parameters.</p>
+<h2 id="uploaded-blueprints" tabindex="-1"><a class="header-anchor" href="#uploaded-blueprints">
+        <span class="u-hiddenVisually">Jump to heading</span>
+        <span aria-hidden="true">#</span>
+      </a> Uploaded blueprints</h2>
+<p>Admins can upload templated blueprints. See the
+<a href="configuration.html#uploaded-blueprints">configuration documentation</a> for the
+review rules and the compose deny list.</p>
+<pre class="language-shell"><code class="language-shell"><span class="token comment"># Upload or re-upload a blueprint directory (blueprint_manage)</span>
+scottyctl admin:blueprints:upload <span class="token operator">&lt;</span>NAME<span class="token operator">&gt;</span> <span class="token operator">&lt;</span>DIRECTORY<span class="token operator">&gt;</span>
+
+<span class="token comment"># List uploaded blueprints, show one with its files and pending version</span>
+<span class="token comment"># (blueprint_manage or blueprint_approve)</span>
+scottyctl admin:blueprints:list
+scottyctl admin:blueprints:get <span class="token operator">&lt;</span>NAME<span class="token operator">&gt;</span> --show-files
+
+<span class="token comment"># Review (blueprint_approve, not the uploader). Approve and reject name the</span>
+<span class="token comment"># pending version shown by `get`; a newer upload is refused.</span>
+scottyctl admin:blueprints:approve <span class="token operator">&lt;</span>NAME<span class="token operator">&gt;</span> <span class="token parameter variable">--version</span> <span class="token operator">&lt;</span>DIGEST<span class="token operator">&gt;</span> <span class="token parameter variable">--comment</span> <span class="token string">"Reviewed"</span>
+scottyctl admin:blueprints:reject <span class="token operator">&lt;</span>NAME<span class="token operator">&gt;</span> <span class="token parameter variable">--version</span> <span class="token operator">&lt;</span>DIGEST<span class="token operator">&gt;</span> <span class="token parameter variable">--comment</span> <span class="token string">"Mounts the host"</span>
+scottyctl admin:blueprints:revoke <span class="token operator">&lt;</span>NAME<span class="token operator">&gt;</span> <span class="token parameter variable">--comment</span> <span class="token string">"No longer allowed"</span>
+
+<span class="token comment"># Delete (blueprint_manage); refused while an app uses it</span>
+scottyctl admin:blueprints:delete <span class="token operator">&lt;</span>NAME<span class="token operator">&gt;</span></code></pre>
 <h2 id="custom-actions" tabindex="-1"><a class="header-anchor" href="#custom-actions">
         <span class="u-hiddenVisually">Jump to heading</span>
         <span aria-hidden="true">#</span>

@@ -1102,6 +1102,55 @@ you will hit the Let's Encrypt rate limits.</p>
 <p>Destroying an app, including a TTL destroy, removes its volumes. Create apps
 that keep data (e.g. <code>atelier</code>) with <code>--ttl forever</code> and without
 <code>--destroy-on-ttl</code>.</p>
+<h3 id="uploaded-blueprints" tabindex="-1"><a class="header-anchor" href="#uploaded-blueprints">
+        <span class="u-hiddenVisually">Jump to heading</span>
+        <span aria-hidden="true">#</span>
+      </a> Uploaded blueprints</h3>
+<p>Admins can add templated blueprints at runtime, without a new image or a
+restart. An upload has the same layout as a templated blueprint directory
+(<code>blueprint.yaml</code>, <code>docker-compose.yml</code> and other files) and is sent as a file
+list, like an app create.</p>
+<p>An uploaded blueprint ships its own compose file, so whoever can get one
+approved can run anything on the Docker host. Three gates guard it:</p>
+<ol>
+<li><strong>Permissions.</strong> Uploading, re-uploading and deleting need
+<code>blueprint_manage</code>; approving, rejecting and revoking need
+<code>blueprint_approve</code>. Both are global permissions. Grant them to as few
+people as possible.</li>
+<li><strong>Review.</strong> A new upload is <code>pending</code> and cannot be used until someone
+with <code>blueprint_approve</code> approves it. Nobody can review their own upload.
+A re-upload needs approval again when any file changes; only the <code>name</code>
+and <code>description</code> in <code>blueprint.yaml</code> take effect at once. While a
+re-upload waits, the last approved version stays live. Approve and reject
+name the pending version (its digest, shown by <code>admin:blueprints:get</code>), so
+a version replaced after the reviewer read it is refused with <code>409</code>.
+The check compares user identities: someone who holds both permissions
+under two identities (an OAuth login and a bearer token) could approve
+their own upload. Give the two permissions to different people.</li>
+<li><strong>Upload checks.</strong> An upload is refused before review unless it has
+exactly one compose file (no second compose file, no override, no <code>.env</code>),
+passes the checks app create applies to a compose file (no <code>ports</code>, every
+public service exists), has valid <code>blocked_paths</code>, and avoids the compose
+deny list: <code>privileged</code>; <code>host</code> or <code>container:</code> modes for <code>network_mode</code>,
+<code>pid</code>, <code>ipc</code>, <code>userns_mode</code>, <code>cgroup</code> and <code>uts</code>; <code>volumes_from</code> another
+container; <code>cap_add</code>; <code>devices</code>; <code>security_opt</code> with <code>unconfined</code> or
+<code>label:disable</code>; bind mounts, <code>build</code> contexts, <code>env_file</code>s and
+<code>secrets</code>/<code>configs</code> files outside the app directory; the Docker socket;
+volumes with bind or host-device <code>driver_opts</code>; <code>$</code> variables in any of
+these; <code>include</code>; and <code>extends</code> from another file. The list only blocks
+what it names: review is still needed.</li>
+</ol>
+<p>Uploads cannot use a built-in blueprint's name. Revoking a blueprint stops new
+apps from using it; existing apps keep their hooks and custom actions. A
+blueprint cannot be deleted while any app, running or stopped, uses it.</p>
+<p>Uploads are stored under <code>apps.blueprint_upload_dir</code> (default
+<code>data/blueprints</code>), each in <code>&lt;name&gt;/</code> with <code>approved/</code>, <code>pending/</code> and
+<code>meta.yaml</code>. Put that directory on a persistent volume so uploads survive
+restarts and image upgrades. At startup, an uploaded blueprint that fails its
+checks is skipped and logged.</p>
+<pre class="language-yaml"><code class="language-yaml"><span class="token key atrule">apps</span><span class="token punctuation">:</span>
+  <span class="token key atrule">blueprint_upload_dir</span><span class="token punctuation">:</span> <span class="token string">"/data/blueprints"</span></code></pre>
+<p>See <a href="cli.html#uploaded-blueprints">the CLI documentation</a> for the commands.</p>
 <h3 id="1password-settings" tabindex="-1"><a class="header-anchor" href="#1password-settings">
         <span class="u-hiddenVisually">Jump to heading</span>
         <span aria-hidden="true">#</span>

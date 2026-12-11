@@ -201,6 +201,8 @@
 <ul>
 <li><code>admin_read</code> - Read authorization configuration (scopes, roles, assignments, permissions). Also shows tasks without an app or of apps not yet in any scope (such as a failed create), and all tasks of the apps in the scopes where you hold it</li>
 <li><code>admin_write</code> - Modify authorization configuration (create/update scopes, roles, assignments)</li>
+<li><code>blueprint_manage</code> - Upload, re-upload and delete uploaded blueprints. An uploaded blueprint runs its own compose file on the Docker host: grant this to very few people</li>
+<li><code>blueprint_approve</code> - Approve, reject and revoke uploaded blueprints. Nobody can approve their own upload</li>
 </ul>
 <h3 id="roles" tabindex="-1"><a class="header-anchor" href="#roles">
         <span class="u-hiddenVisually">Jump to heading</span>
