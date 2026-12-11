@@ -13,6 +13,7 @@ use scotty_core::admin::{
     CreateAssignmentRequest, CreateRoleRequest, CreateScopeRequest, GetUserPermissionsRequest,
     RemoveAssignmentRequest, SuccessResponse, TestPermissionRequest,
 };
+use scotty_core::settings::custom_action::CustomAction;
 
 /// Helper function to handle success responses from admin API calls
 fn handle_success_response(
@@ -28,6 +29,21 @@ fn handle_success_response(
     } else {
         Err(anyhow::anyhow!("{}: {}", error_prefix, response.message))
     }
+}
+
+/// Handle the response of an action review (approve/reject/revoke).
+///
+/// The server answers a successful review with 200 and the updated
+/// `CustomAction`; non-2xx responses already surface as errors from `post`.
+fn handle_review_response(
+    ui: &Ui,
+    result: serde_json::Value,
+    success_message: String,
+) -> anyhow::Result<()> {
+    let action: CustomAction =
+        serde_json::from_value(result).context("Failed to parse the updated custom action")?;
+    ui.success(format!("{success_message} Status: {}", action.status));
+    Ok(())
 }
 
 // Scopes Management
@@ -508,7 +524,7 @@ pub async fn approve_action(
     })
     .await?;
 
-    handle_success_response(
+    handle_review_response(
         ui,
         result,
         format!(
@@ -516,7 +532,6 @@ pub async fn approve_action(
             cmd.action_name.bright_green(),
             cmd.app_name.bright_green()
         ),
-        "Failed to approve action",
     )
 }
 
@@ -542,7 +557,7 @@ pub async fn reject_action(
     })
     .await?;
 
-    handle_success_response(
+    handle_review_response(
         ui,
         result,
         format!(
@@ -550,7 +565,6 @@ pub async fn reject_action(
             cmd.action_name.bright_red(),
             cmd.app_name.bright_blue()
         ),
-        "Failed to reject action",
     )
 }
 
@@ -576,7 +590,7 @@ pub async fn revoke_action(
     })
     .await?;
 
-    handle_success_response(
+    handle_review_response(
         ui,
         result,
         format!(
@@ -584,6 +598,97 @@ pub async fn revoke_action(
             cmd.action_name.bright_yellow(),
             cmd.app_name.bright_blue()
         ),
-        "Failed to revoke action",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::context::ServerSettings;
+    use scotty_core::authorization::Permission;
+    use scotty_core::settings::custom_action::ActionStatus;
+    use std::collections::HashMap;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    /// The body the server sends after a review: the updated `CustomAction`.
+    fn reviewed_action(status: ActionStatus) -> serde_json::Value {
+        let mut action = CustomAction::new(
+            "deploy".into(),
+            String::new(),
+            HashMap::from([("web".into(), vec!["echo hi".into()])]),
+            Permission::ActionWrite,
+            "creator@example.com".into(),
+        );
+        let reviewer = "admin@example.com".to_string();
+        match status {
+            ActionStatus::Approved => action.approve(reviewer, Some("ok".into())),
+            ActionStatus::Rejected => action.reject(reviewer, None),
+            ActionStatus::Revoked => {
+                action.approve(reviewer.clone(), None);
+                action.revoke(reviewer, None);
+            }
+            _ => {}
+        }
+        serde_json::to_value(action).unwrap()
+    }
+
+    async fn mock_review(op: &str, response: ResponseTemplate) -> (MockServer, AppContext) {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(format!(
+                "/api/v1/authenticated/admin/actions/shop/deploy/{op}"
+            )))
+            .respond_with(response)
+            .expect(1)
+            .mount(&server)
+            .await;
+        let context = AppContext::new(ServerSettings {
+            server: server.uri(),
+            access_token: Some("t".into()),
+            no_wait: true,
+        });
+        (server, context)
+    }
+
+    fn review_cmd() -> AdminActionReviewCommand {
+        AdminActionReviewCommand {
+            app_name: "shop".into(),
+            action_name: "deploy".into(),
+            comment: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn review_commands_accept_the_updated_custom_action() {
+        for (op, status) in [
+            ("approve", ActionStatus::Approved),
+            ("reject", ActionStatus::Rejected),
+            ("revoke", ActionStatus::Revoked),
+        ] {
+            let body = reviewed_action(status);
+            let (_server, context) =
+                mock_review(op, ResponseTemplate::new(200).set_body_json(body)).await;
+            let result = match op {
+                "approve" => approve_action(&context, &review_cmd()).await,
+                "reject" => reject_action(&context, &review_cmd()).await,
+                _ => revoke_action(&context, &review_cmd()).await,
+            };
+            assert!(result.is_ok(), "{op} failed: {:?}", result.err());
+        }
+    }
+
+    #[tokio::test]
+    async fn approve_reports_server_errors() {
+        let (_server, context) = mock_review(
+            "approve",
+            ResponseTemplate::new(400).set_body_json(serde_json::json!({
+                "error": true,
+                "message": "Cannot approve action 'deploy': action is in 'approved' state, expected 'pending'"
+            })),
+        )
+        .await;
+        let err = approve_action(&context, &review_cmd()).await.unwrap_err();
+        assert!(err.to_string().contains("400"), "unexpected error: {err}");
+    }
 }
