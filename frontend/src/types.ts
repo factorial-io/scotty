@@ -45,6 +45,17 @@ export interface AppSettings {
 	environment: Map<string, string> | null;
 	middlewares: string[];
 	scopes: string[];
+	/** The app's own custom actions; omitted by the server when there are none. */
+	custom_actions?: Record<string, AppCustomAction>;
+}
+
+/** A custom action created for one app, with its review state. */
+export interface AppCustomAction {
+	name: string;
+	description?: string;
+	permission: string;
+	status: 'pending' | 'approved' | 'rejected' | 'revoked' | 'expired';
+	expires_at?: string;
 }
 
 export type LoadBalancerConnectivity =
