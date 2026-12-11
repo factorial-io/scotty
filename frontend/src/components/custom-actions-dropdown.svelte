@@ -2,7 +2,7 @@
 	import Icon from '@iconify/svelte';
 	import { DropdownMenu } from 'bits-ui';
 	import { authenticatedApiCall } from '#lib';
-	import type { App, BlueprintsResponse, CustomAction } from '../types';
+	import type { App, AppCustomAction, BlueprintsResponse, CustomAction } from '../types';
 	import { runCustomAction } from '../stores/appsStore';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -13,8 +13,7 @@
 	export let app: App;
 	export let canManage: boolean = false;
 
-	let customActions: CustomAction[] = [];
-	let isLoading = true;
+	let blueprintActions: CustomAction[] = [];
 	let hasFetched = false;
 	let lastAppKey = `${app.name}-${app.settings?.app_blueprint || 'none'}`;
 
@@ -28,6 +27,36 @@
 	function isAvailable(action: CustomAction, busy: boolean): boolean {
 		return !busy || (currentAction === null && action.permission === 'action_read');
 	}
+
+	// The app's own actions are listed only when the server would run them:
+	// approved and not expired.
+	function runnable(action: AppCustomAction): boolean {
+		return (
+			action.status === 'approved' &&
+			(!action.expires_at || new Date(action.expires_at).getTime() > Date.now())
+		);
+	}
+
+	// App actions win over blueprint actions of the same name, as on the server.
+	// The server does not fall back to the blueprint when the app action cannot
+	// run, so a pending or expired app action hides the blueprint one too.
+	function mergeActions(
+		fromBlueprint: CustomAction[],
+		ownActions: Record<string, AppCustomAction> | undefined
+	): CustomAction[] {
+		const own = Object.values(ownActions ?? {});
+		const ownNames = new Set(own.map((a) => a.name));
+		return [
+			...fromBlueprint.filter((a) => !ownNames.has(a.name)),
+			...own.filter(runnable).map((a) => ({
+				name: a.name,
+				description: a.description ?? '',
+				permission: a.permission
+			}))
+		];
+	}
+
+	$: customActions = mergeActions(blueprintActions, app.settings?.custom_actions);
 
 	// Reactive statement: Fetch blueprints when authentication is ready and canManage is true
 	$: {
@@ -47,7 +76,6 @@
 		// Prevent multiple fetches
 		if (hasFetched) return;
 		hasFetched = true;
-		isLoading = true;
 
 		try {
 			// Check if app settings exist
@@ -61,7 +89,7 @@
 			if (result && result.blueprints && result.blueprints[app.settings.app_blueprint]) {
 				const blueprint = result.blueprints[app.settings.app_blueprint];
 				// Filter for custom actions only
-				customActions = Object.keys(blueprint.actions || {})
+				blueprintActions = Object.keys(blueprint.actions || {})
 					.filter((key) => !key.startsWith('post_'))
 					.map((key) => ({
 						name: key,
@@ -75,8 +103,6 @@
 			console.error('Error loading blueprints:', err);
 			// Reset hasFetched to allow retry
 			hasFetched = false;
-		} finally {
-			isLoading = false;
 		}
 	}
 
@@ -87,14 +113,13 @@
 		if (currentAppKey !== lastAppKey) {
 			lastAppKey = currentAppKey;
 			hasFetched = false;
-			customActions = [];
-			isLoading = true;
+			blueprintActions = [];
 		}
 	}
 
 	async function triggerCustomAction(actionName: string) {
 		const action = customActions.find((a) => a.name === actionName);
-		if (!action || !isAvailable(action, busy) || !isSupported() || !canManage) return;
+		if (!action || !isAvailable(action, busy) || !supported || !canManage) return;
 
 		try {
 			currentAction = actionName;
@@ -108,20 +133,18 @@
 		}
 	}
 
-	// Check if the app is in a supported state for custom actions
-	function isSupported(): boolean {
-		return app.status === 'Running' && !!app.settings?.app_blueprint;
-	}
+	// Custom actions run only on a running app.
+	$: supported = app.status === 'Running';
 
 	// Update the exported hasActions variable reactively
-	$: hasActions = !isLoading && customActions.length > 0 && canManage && isSupported();
+	$: hasActions = customActions.length > 0 && canManage && supported;
 </script>
 
 {#if hasActions}
 	<DropdownMenu.Root>
 		<DropdownMenu.Trigger
 			class="btn outline"
-			disabled={currentAction !== null || !canManage || !isSupported()}
+			disabled={currentAction !== null || !canManage || !supported}
 		>
 			{#if currentAction || app.operation}
 				<Icon icon="ph:spinner" class="ic sm spin" aria-hidden="true" />
@@ -136,7 +159,7 @@
 				<div class="hd">Custom actions</div>
 				{#each customActions as action (action.name)}
 					<DropdownMenu.Item
-						disabled={!isAvailable(action, busy) || !canManage || !isSupported()}
+						disabled={!isAvailable(action, busy) || !canManage || !supported}
 						onSelect={() => triggerCustomAction(action.name)}
 						data-action={action.name}
 					>

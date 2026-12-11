@@ -45,6 +45,21 @@ export interface AppSettings {
 	environment: Map<string, string> | null;
 	middlewares: string[];
 	scopes: string[];
+	/** The app's own custom actions; omitted by the server when there are none. */
+	custom_actions?: Record<string, AppCustomAction>;
+}
+
+/**
+ * A custom action created for one app, with its review state. Mirrors
+ * `CustomAction` and `ActionStatus` in scotty-core/src/settings/custom_action.rs,
+ * which are not exported by ts-rs; keep them in sync.
+ */
+export interface AppCustomAction {
+	name: string;
+	description?: string;
+	permission: string;
+	status: 'pending' | 'approved' | 'rejected' | 'revoked' | 'expired';
+	expires_at?: string;
 }
 
 export type LoadBalancerConnectivity =
