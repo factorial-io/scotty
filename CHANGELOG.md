@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.8.0](https://github.com/factorial-io/scotty/compare/v0.7.0...v0.8.0) (2026-12-11)
+
+
+### Features
+
+* **frontend:** offer custom actions by the permission each one requires ([#1054](https://github.com/factorial-io/scotty/issues/1054)) ([a9c4e77](https://github.com/factorial-io/scotty/commit/a9c4e77df1f4688ca799cf7773bd58e65d0d1059))
+* **mcp:** expose destroy_on_ttl and autowake in create_app and app summaries ([#1037](https://github.com/factorial-io/scotty/issues/1037)) ([a4e3c26](https://github.com/factorial-io/scotty/commit/a4e3c26dc2026233a24fe732ca5d7111e19584ce))
+
+
+### Bug Fixes
+
+* **deps:** update rust crate jsonschema to 0.65.0 ([#1038](https://github.com/factorial-io/scotty/issues/1038)) ([0ad6fe6](https://github.com/factorial-io/scotty/commit/0ad6fe62fbdf874c140b1dd13a4f7884dbf2e4ea))
+* **frontend:** list an app's own custom actions in the actions menu ([#1053](https://github.com/factorial-io/scotty/issues/1053)) ([95352ae](https://github.com/factorial-io/scotty/commit/95352ae607e952b7a678fdc0201f6bfb519a9d15))
+* **scottyctl:** accept CustomAction body from action approve/reject/revoke ([#1048](https://github.com/factorial-io/scotty/issues/1048)) ([393c384](https://github.com/factorial-io/scotty/commit/393c384511e64be080e366ea1c612673aa4b0537))
+* tell unknown or out-of-scope apps apart in the 403 reason ([#1049](https://github.com/factorial-io/scotty/issues/1049)) ([7d1d078](https://github.com/factorial-io/scotty/commit/7d1d078842edb11d852d842bc0028f6eb7d93d84))
+
 ## [0.7.0](https://github.com/factorial-io/scotty/compare/v0.6.0...v0.7.0) (2026-11-27)
 
 
