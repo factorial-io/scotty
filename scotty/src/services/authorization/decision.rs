@@ -97,10 +97,25 @@ impl Grants {
             Target::Global => self.scopes().values().any(|g| g.allows(action)),
         };
         if allowed {
-            Decision::Allow
-        } else {
-            Decision::Deny(action.denial())
+            return Decision::Allow;
         }
+        match target {
+            // One wording for "unknown" and "in none of your scopes", so the
+            // reason does not reveal whether the app exists.
+            Target::App(app) if !self.holds_any(apps.get(app).map_or(&[], Vec::as_slice)) => {
+                Decision::Deny(format!(
+                    "app `{app}` not found or not in any of your scopes"
+                ))
+            }
+            _ => Decision::Deny(action.denial()),
+        }
+    }
+
+    /// Whether the user holds anything in at least one of `scopes`.
+    fn holds_any(&self, scopes: &[String]) -> bool {
+        scopes
+            .iter()
+            .any(|s| self.scopes().get(s).is_some_and(|g| !g.is_empty()))
     }
 }
 
@@ -126,6 +141,7 @@ mod tests {
 scopes:
   alpha: { description: Alpha, created_at: 2024-01-01T00:00:00Z }
   beta: { description: Beta, created_at: 2024-01-01T00:00:00Z }
+  gamma: { description: Gamma, created_at: 2024-01-01T00:00:00Z }
 roles:
   dev: { permissions: [view, manage, create], description: list }
   viewer: { permissions: [view], description: view }
@@ -150,6 +166,8 @@ assignments:
             ("app-a".into(), vec!["alpha".into()]),
             ("app-ab".into(), vec!["alpha".into(), "beta".into()]),
             ("app-none".into(), vec![]),
+            ("app-b".into(), vec!["beta".into()]),
+            ("app-c".into(), vec!["gamma".into()]),
             // An app named like a scope is still only in its own scopes.
             ("beta".into(), vec!["alpha".into()]),
         ])
@@ -248,6 +266,37 @@ assignments:
                 if reason.contains("lacks create permission")
                     && reason.contains("create:static-html")),
             "{decision:?}"
+        );
+    }
+
+    #[test]
+    fn deny_reason_for_an_app_outside_the_users_scopes_hides_whether_it_exists() {
+        let reason = |app| match policy().decide(&apps(), ANN, MANAGE, Target::App(app)) {
+            Decision::Deny(reason) => reason,
+            Decision::Allow => panic!("{app} must be denied"),
+        };
+        // Unknown, in no scope, and in a scope Ann does not hold: one wording.
+        for app in ["unknown", "app-none", "app-c"] {
+            assert_eq!(
+                reason(app),
+                format!("app `{app}` not found or not in any of your scopes")
+            );
+        }
+        // In a scope Ann holds, without the permission there.
+        assert_eq!(
+            policy().decide(
+                &apps(),
+                ANN,
+                Action::Permission(Permission::Destroy),
+                Target::App("app-a")
+            ),
+            Decision::Deny("user lacks destroy permission".into())
+        );
+        // Only `view` in beta, so `manage` on a beta-only app names the
+        // permission.
+        assert_eq!(
+            policy().decide(&apps(), ANN, MANAGE, Target::App("app-b")),
+            Decision::Deny("user lacks manage permission".into())
         );
     }
 

@@ -216,7 +216,7 @@ impl ScopeGrant {
         }
     }
 
-    fn is_empty(&self) -> bool {
+    pub(super) fn is_empty(&self) -> bool {
         self.permissions.is_empty() && self.blueprints.is_empty()
     }
 }
