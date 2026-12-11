@@ -82,3 +82,38 @@ async fn custom_action_on_unknown_app_says_not_found_or_not_in_scope() {
         "unexpected message: {message}"
     );
 }
+
+#[tokio::test]
+async fn custom_action_in_scope_without_action_permissions_names_both() {
+    let app_state = create_test_app_state_with_config("tests/test_bearer_auth", None).await;
+    // `client-a` holds scope client-a, but its developer role has neither
+    // action_read nor action_write.
+    app_state
+        .auth_service
+        .set_app_scopes("app-in-a", vec!["client-a".to_string()])
+        .await
+        .unwrap();
+    let server = TestServer::new(ApiRoutes::create(app_state));
+
+    let response = server
+        .post("/api/v1/authenticated/apps/app-in-a/actions")
+        .add_header(
+            axum::http::header::AUTHORIZATION,
+            axum::http::HeaderValue::from_str(CLIENT_A_TOKEN).unwrap(),
+        )
+        .json(&serde_json::json!({ "action_name": "deploy" }))
+        .await;
+
+    assert_eq!(response.status_code(), 403);
+    let body: serde_json::Value = response.json();
+    assert_eq!(body["error"], true);
+    let message = body["message"].as_str().unwrap();
+    assert!(
+        message.contains("user lacks action_read or action_write permission"),
+        "unexpected message: {message}"
+    );
+    assert!(
+        !message.contains("not found"),
+        "unexpected message: {message}"
+    );
+}
