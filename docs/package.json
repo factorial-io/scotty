@@ -17,8 +17,9 @@
   },
   "overrides": {
     "image-size": "^2.0.4",
-    "minimatch": "^11.0.0",
+    "minimatch": "^11.0.7",
     "sharp": "^0.35.5",
-    "twig": "^3.0.0"
+    "twig": "^3.0.0",
+    "ws": "^8.23.0"
   }
 }
