@@ -42,8 +42,14 @@ fn handle_review_response(
 ) -> anyhow::Result<()> {
     let action: CustomAction =
         serde_json::from_value(result).context("Failed to parse the updated custom action")?;
-    ui.success(format!("{success_message} Status: {}", action.status));
+    ui.success(review_success_line(&success_message, &action));
     Ok(())
+}
+
+/// Format the success line shown after a review: the message plus the
+/// status the server reports for the updated action.
+fn review_success_line(success_message: &str, action: &CustomAction) -> String {
+    format!("{success_message} Status: {}", action.status)
 }
 
 // Scopes Management
@@ -628,7 +634,7 @@ mod tests {
                 action.approve(reviewer.clone(), None);
                 action.revoke(reviewer, None);
             }
-            _ => {}
+            other => unreachable!("reviewed_action does not support status {other:?}"),
         }
         serde_json::to_value(action).unwrap()
     }
@@ -659,23 +665,46 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn review_commands_accept_the_updated_custom_action() {
-        for (op, status) in [
-            ("approve", ActionStatus::Approved),
-            ("reject", ActionStatus::Rejected),
-            ("revoke", ActionStatus::Revoked),
+    #[test]
+    fn success_line_contains_the_reported_status() {
+        for (status, expected) in [
+            (ActionStatus::Approved, "Status: approved"),
+            (ActionStatus::Rejected, "Status: rejected"),
+            (ActionStatus::Revoked, "Status: revoked"),
         ] {
-            let body = reviewed_action(status);
-            let (_server, context) =
-                mock_review(op, ResponseTemplate::new(200).set_body_json(body)).await;
-            let result = match op {
-                "approve" => approve_action(&context, &review_cmd()).await,
-                "reject" => reject_action(&context, &review_cmd()).await,
-                _ => revoke_action(&context, &review_cmd()).await,
-            };
-            assert!(result.is_ok(), "{op} failed: {:?}", result.err());
+            let action: CustomAction = serde_json::from_value(reviewed_action(status)).unwrap();
+            assert_eq!(
+                review_success_line("Done.", &action),
+                format!("Done. {expected}")
+            );
         }
+    }
+
+    #[tokio::test]
+    async fn approve_accepts_the_updated_custom_action() {
+        let body = reviewed_action(ActionStatus::Approved);
+        let (_server, context) =
+            mock_review("approve", ResponseTemplate::new(200).set_body_json(body)).await;
+        let result = approve_action(&context, &review_cmd()).await;
+        assert!(result.is_ok(), "approve failed: {:?}", result.err());
+    }
+
+    #[tokio::test]
+    async fn reject_accepts_the_updated_custom_action() {
+        let body = reviewed_action(ActionStatus::Rejected);
+        let (_server, context) =
+            mock_review("reject", ResponseTemplate::new(200).set_body_json(body)).await;
+        let result = reject_action(&context, &review_cmd()).await;
+        assert!(result.is_ok(), "reject failed: {:?}", result.err());
+    }
+
+    #[tokio::test]
+    async fn revoke_accepts_the_updated_custom_action() {
+        let body = reviewed_action(ActionStatus::Revoked);
+        let (_server, context) =
+            mock_review("revoke", ResponseTemplate::new(200).set_body_json(body)).await;
+        let result = revoke_action(&context, &review_cmd()).await;
+        assert!(result.is_ok(), "revoke failed: {:?}", result.err());
     }
 
     #[tokio::test]
@@ -689,6 +718,11 @@ mod tests {
         )
         .await;
         let err = approve_action(&context, &review_cmd()).await.unwrap_err();
-        assert!(err.to_string().contains("400"), "unexpected error: {err}");
+        let msg = format!("{err:#}");
+        assert!(msg.contains("400"), "unexpected error: {msg}");
+        assert!(
+            msg.contains("action is in 'approved' state"),
+            "server message not surfaced: {msg}"
+        );
     }
 }
