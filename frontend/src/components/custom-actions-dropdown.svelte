@@ -11,7 +11,9 @@
 	import { showError } from '../stores/errorStore';
 
 	export let app: App;
-	export let canManage: boolean = false;
+	// The user's action_read and action_write permissions on this app.
+	export let canRead: boolean = false;
+	export let canWrite: boolean = false;
 
 	let blueprintActions: CustomAction[] = [];
 	let hasFetched = false;
@@ -56,14 +58,22 @@
 		];
 	}
 
-	$: customActions = mergeActions(blueprintActions, app.settings?.custom_actions);
+	// Only actions the user may run are listed. A missing or unknown permission
+	// counts as action_write, the server's default for custom actions.
+	function mayRun(action: CustomAction, canRead: boolean, canWrite: boolean): boolean {
+		return action.permission === 'action_read' ? canRead : canWrite;
+	}
 
-	// Reactive statement: Fetch blueprints when authentication is ready and canManage is true
+	$: customActions = mergeActions(blueprintActions, app.settings?.custom_actions).filter((a) =>
+		mayRun(a, canRead, canWrite)
+	);
+
+	// Fetch blueprints once authentication is ready and the user may run actions
 	$: {
 		const shouldFetch =
 			$sessionStore.isAuthenticated &&
 			$sessionStore.isInitialized &&
-			canManage &&
+			(canRead || canWrite) &&
 			app.settings?.app_blueprint &&
 			!hasFetched;
 
@@ -119,7 +129,7 @@
 
 	async function triggerCustomAction(actionName: string) {
 		const action = customActions.find((a) => a.name === actionName);
-		if (!action || !isAvailable(action, busy) || !supported || !canManage) return;
+		if (!action || !isAvailable(action, busy) || !supported) return;
 
 		try {
 			currentAction = actionName;
@@ -137,15 +147,12 @@
 	$: supported = app.status === 'Running';
 
 	// Update the exported hasActions variable reactively
-	$: hasActions = customActions.length > 0 && canManage && supported;
+	$: hasActions = customActions.length > 0 && supported;
 </script>
 
 {#if hasActions}
 	<DropdownMenu.Root>
-		<DropdownMenu.Trigger
-			class="btn outline"
-			disabled={currentAction !== null || !canManage || !supported}
-		>
+		<DropdownMenu.Trigger class="btn outline" disabled={currentAction !== null || !supported}>
 			{#if currentAction || app.operation}
 				<Icon icon="ph:spinner" class="ic sm spin" aria-hidden="true" />
 			{:else}
@@ -159,7 +166,7 @@
 				<div class="hd">Custom actions</div>
 				{#each customActions as action (action.name)}
 					<DropdownMenu.Item
-						disabled={!isAvailable(action, busy) || !canManage || !supported}
+						disabled={!isAvailable(action, busy) || !supported}
 						onSelect={() => triggerCustomAction(action.name)}
 						data-action={action.name}
 					>
