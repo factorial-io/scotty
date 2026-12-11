@@ -46,8 +46,24 @@
 	});
 
 	$: permissions = $permissionsLoaded
-		? getAppPermissions(data, ['view', 'manage', 'destroy', 'shell', 'logs'])
-		: { view: false, manage: false, destroy: false, shell: false, logs: false };
+		? getAppPermissions(data, [
+				'view',
+				'manage',
+				'destroy',
+				'shell',
+				'logs',
+				'action_read',
+				'action_write'
+			])
+		: {
+				view: false,
+				manage: false,
+				destroy: false,
+				shell: false,
+				logs: false,
+				action_read: false,
+				action_write: false
+			};
 
 	$: isLoadingPermissions = $permissionsLoading || !$permissionsLoaded;
 
@@ -155,7 +171,11 @@
 							<Icon icon="ph:broom" class="ic sm" aria-hidden="true" />Purge
 						</button>
 					{/if}
-					<CustomActionsDropdown app={data} canManage={permissions.manage} />
+					<CustomActionsDropdown
+						app={data}
+						canRead={permissions.action_read}
+						canWrite={permissions.action_write}
+					/>
 					{#if canDestroy}
 						<DropdownMenu.Root>
 							<DropdownMenu.Trigger class="ibtn" aria-label="More actions">

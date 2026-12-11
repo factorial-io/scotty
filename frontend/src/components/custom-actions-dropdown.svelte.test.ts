@@ -47,9 +47,11 @@ function own(name: string, extra: Record<string, unknown> = {}) {
 	};
 }
 
+const all = { canRead: true, canWrite: true };
+
 const rebuild = { operation: 'rebuild', task_id: 't9', started_at: '2026-01-01T00:00:00Z' };
 
-async function render(props: { app: App; canManage: boolean }, count = 2) {
+async function render(props: { app: App; canRead: boolean; canWrite: boolean }, count = 2) {
 	const component = mount(CustomActionsDropdown, { target: document.body, props });
 	await vi.waitFor(() => {
 		flushSync();
@@ -81,14 +83,14 @@ describe('custom-actions-dropdown', () => {
 	});
 
 	it('keeps read actions enabled and disables write actions while busy', async () => {
-		const result = await render({ app: app(rebuild), canManage: true });
+		const result = await render({ app: app(rebuild), ...all });
 		component = result.component;
 		expect(result.buttons.status.disabled).toBe(false);
 		expect(result.buttons.migrate.disabled).toBe(true);
 	});
 
 	it('enables all actions while idle', async () => {
-		const result = await render({ app: app(), canManage: true });
+		const result = await render({ app: app(), ...all });
 		component = result.component;
 		expect(result.buttons.status.disabled).toBe(false);
 		expect(result.buttons.migrate.disabled).toBe(false);
@@ -104,7 +106,7 @@ describe('custom-actions-dropdown', () => {
 				future: own('future', { expires_at: '2999-01-01T00:00:00Z' })
 			}
 		};
-		const result = await render({ app: app(null, settings), canManage: true }, 4);
+		const result = await render({ app: app(null, settings), ...all }, 4);
 		component = result.component;
 		expect(Object.keys(result.buttons).sort()).toEqual([
 			'deploy',
@@ -116,7 +118,7 @@ describe('custom-actions-dropdown', () => {
 
 	it('lists app actions of an app without blueprint', async () => {
 		const settings = { custom_actions: { 'reset-u01': own('reset-u01') } };
-		const result = await render({ app: app(null, settings), canManage: true }, 1);
+		const result = await render({ app: app(null, settings), ...all }, 1);
 		component = result.component;
 		expect(Object.keys(result.buttons)).toEqual(['reset-u01']);
 	});
@@ -126,7 +128,7 @@ describe('custom-actions-dropdown', () => {
 			app_blueprint: 'bp',
 			custom_actions: { migrate: own('migrate', { permission: 'action_read' }) }
 		};
-		const result = await render({ app: app(rebuild, settings), canManage: true });
+		const result = await render({ app: app(rebuild, settings), ...all });
 		component = result.component;
 		expect(result.buttons.migrate.text).toContain('own migrate');
 		// The app action needs only action_read, so it stays enabled while busy.
@@ -138,7 +140,7 @@ describe('custom-actions-dropdown', () => {
 			app_blueprint: 'bp',
 			custom_actions: { migrate: own('migrate', { status: 'pending' }) }
 		};
-		const result = await render({ app: app(null, settings), canManage: true }, 1);
+		const result = await render({ app: app(null, settings), ...all }, 1);
 		component = result.component;
 		expect(Object.keys(result.buttons)).toEqual(['status']);
 	});
@@ -147,7 +149,7 @@ describe('custom-actions-dropdown', () => {
 		const settings = { custom_actions: { deploy: own('deploy', { status: 'pending' }) } };
 		component = mount(CustomActionsDropdown, {
 			target: document.body,
-			props: { app: app(null, settings), canManage: true }
+			props: { app: app(null, settings), ...all }
 		});
 		flushSync();
 		expect(document.body.querySelector('button.btn')).toBeNull();
@@ -155,12 +157,49 @@ describe('custom-actions-dropdown', () => {
 
 	it('updates the list when the app changes', async () => {
 		const pending = { custom_actions: { deploy: own('deploy', { status: 'pending' }) } };
-		const props = $state({ app: app(null, pending), canManage: true });
+		const props = $state({ app: app(null, pending), ...all });
 		component = mount(CustomActionsDropdown, { target: document.body, props });
 		flushSync();
 		expect(document.body.querySelector('button.btn')).toBeNull();
 		props.app = app(null, { custom_actions: { deploy: own('deploy') } });
 		flushSync();
 		expect(document.body.querySelector('button.btn')).not.toBeNull();
+	});
+
+	describe('permissions', () => {
+		const settings = {
+			app_blueprint: 'bp',
+			custom_actions: {
+				peek: own('peek', { permission: 'action_read' }),
+				deploy: own('deploy')
+			}
+		};
+
+		it('lists only action_read actions to a read-only user', async () => {
+			const result = await render(
+				{ app: app(null, settings), canRead: true, canWrite: false },
+				2
+			);
+			component = result.component;
+			expect(Object.keys(result.buttons).sort()).toEqual(['peek', 'status']);
+		});
+
+		it('lists only action_write actions to a user without action_read', async () => {
+			const result = await render(
+				{ app: app(null, settings), canRead: false, canWrite: true },
+				2
+			);
+			component = result.component;
+			expect(Object.keys(result.buttons).sort()).toEqual(['deploy', 'migrate']);
+		});
+
+		it('shows no menu without any action permission', async () => {
+			component = mount(CustomActionsDropdown, {
+				target: document.body,
+				props: { app: app(null, settings), canRead: false, canWrite: false }
+			});
+			flushSync();
+			expect(document.body.querySelector('button.btn')).toBeNull();
+		});
 	});
 });
