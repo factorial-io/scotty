@@ -87,13 +87,21 @@ async fn upload(server: &TestServer, user: &str, name: &str, compose: &str) -> (
     )
 }
 
+/// Review `name` as `user`, naming the pending version as read by bob.
 async fn review(server: &TestServer, user: &str, name: &str, what: &str) -> (u16, Value) {
+    let details = server
+        .get(&format!("/api/v1/authenticated/admin/blueprints/{name}"))
+        .authorization_bearer("bob-token")
+        .await;
+    let version = serde_json::from_str::<Value>(&details.text()).unwrap_or(Value::Null)["pending"]
+        ["digest"]
+        .clone();
     let response = server
         .post(&format!(
             "/api/v1/authenticated/admin/blueprints/{name}/{what}"
         ))
         .authorization_bearer(format!("{user}-token"))
-        .json(&json!({ "comment": "ok" }))
+        .json(&json!({ "comment": "ok", "version": version }))
         .await;
     let status = response.status_code().as_u16();
     (
@@ -185,6 +193,13 @@ async fn pending_upload_is_unusable_until_another_user_approves_it() {
     // Reviewing needs blueprint_approve.
     assert_eq!(review(&server, "ann", "hugo-site", "approve").await.0, 403);
 
+    // Approving a version other than the pending one is refused.
+    let stale = server
+        .post("/api/v1/authenticated/admin/blueprints/hugo-site/approve")
+        .authorization_bearer("bob-token")
+        .json(&json!({ "version": "not-the-pending-one" }))
+        .await;
+    assert_eq!(stale.status_code().as_u16(), 409);
     let (status, body) = review(&server, "bob", "hugo-site", "approve").await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["status"], "approved");

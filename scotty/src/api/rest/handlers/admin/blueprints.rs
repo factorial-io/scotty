@@ -7,7 +7,6 @@ use axum::{
 };
 use scotty_core::apps::file_list::{File, FileList};
 use scotty_core::authorization::Permission;
-use scotty_core::settings::custom_action::ReviewActionRequest;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -62,6 +61,23 @@ fn store(state: &SharedAppState) -> Result<&BlueprintStore, AppError> {
 
 fn user_id(auth: &AuthorizationContext) -> String {
     AuthorizationService::get_user_id_for_authorization(&auth.user)
+}
+
+/// Apps directly below `root` whose `.scotty.yml` names blueprint `name`.
+fn apps_on_disk_using(root: &str, name: &str) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return vec![];
+    };
+    entries
+        .flatten()
+        .filter(|e| {
+            scotty_core::apps::app_data::AppSettings::from_file(&e.path().join(".scotty.yml"))
+                .ok()
+                .flatten()
+                .is_some_and(|s| s.app_blueprint.as_deref() == Some(name))
+        })
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .collect()
 }
 
 async fn used_by(state: &SharedAppState, name: &str) -> Vec<String> {
@@ -195,14 +211,31 @@ pub async fn get_uploaded_blueprint_handler(
     }))
 }
 
+/// A review of an uploaded blueprint. Approve and reject must name the
+/// pending version's `digest`, so a version replaced after it was read is
+/// not approved; revoke ignores it.
+#[derive(Debug, Default, Deserialize, Serialize, ToSchema)]
+pub struct BlueprintReviewRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
 async fn review(
     state: SharedAppState,
     name: String,
     auth: AuthorizationContext,
-    payload: ReviewActionRequest,
+    payload: BlueprintReviewRequest,
     review: Review,
 ) -> Result<Json<UploadedBlueprintInfo>, AppError> {
-    let meta = store(&state)?.review(&name, review, &user_id(&auth), payload.comment)?;
+    let meta = store(&state)?.review(
+        &name,
+        review,
+        &user_id(&auth),
+        payload.comment,
+        payload.version.as_deref(),
+    )?;
     state.blueprints.reload();
     Ok(Json(info(&state, &name, meta).await))
 }
@@ -211,7 +244,7 @@ async fn review(
 #[utoipa::path(
     post,
     path = "/api/v1/authenticated/admin/blueprints/{name}/approve",
-    request_body = ReviewActionRequest,
+    request_body = BlueprintReviewRequest,
     responses(
         (status = 200, description = "Approved", body = UploadedBlueprintInfo),
         (status = 400, description = "No pending version"),
@@ -224,7 +257,7 @@ pub async fn approve_blueprint_handler(
     State(state): State<SharedAppState>,
     Path(name): Path<String>,
     Extension(auth): Extension<AuthorizationContext>,
-    Json(payload): Json<ReviewActionRequest>,
+    Json(payload): Json<BlueprintReviewRequest>,
 ) -> Result<impl IntoResponse, AppError> {
     review(state, name, auth, payload, Review::Approve).await
 }
@@ -233,7 +266,7 @@ pub async fn approve_blueprint_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/authenticated/admin/blueprints/{name}/reject",
-    request_body = ReviewActionRequest,
+    request_body = BlueprintReviewRequest,
     responses(
         (status = 200, description = "Rejected", body = UploadedBlueprintInfo),
         (status = 400, description = "No pending version"),
@@ -246,7 +279,7 @@ pub async fn reject_blueprint_handler(
     State(state): State<SharedAppState>,
     Path(name): Path<String>,
     Extension(auth): Extension<AuthorizationContext>,
-    Json(payload): Json<ReviewActionRequest>,
+    Json(payload): Json<BlueprintReviewRequest>,
 ) -> Result<impl IntoResponse, AppError> {
     review(state, name, auth, payload, Review::Reject).await
 }
@@ -255,7 +288,7 @@ pub async fn reject_blueprint_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/authenticated/admin/blueprints/{name}/revoke",
-    request_body = ReviewActionRequest,
+    request_body = BlueprintReviewRequest,
     responses(
         (status = 200, description = "Revoked; existing apps keep working", body = UploadedBlueprintInfo),
         (status = 400, description = "No approved version"),
@@ -268,7 +301,7 @@ pub async fn revoke_blueprint_handler(
     State(state): State<SharedAppState>,
     Path(name): Path<String>,
     Extension(auth): Extension<AuthorizationContext>,
-    Json(payload): Json<ReviewActionRequest>,
+    Json(payload): Json<BlueprintReviewRequest>,
 ) -> Result<impl IntoResponse, AppError> {
     review(state, name, auth, payload, Review::Revoke).await
 }
@@ -296,8 +329,21 @@ pub async fn delete_blueprint_handler(
         )));
     }
     let store = store(&state)?;
+    // No create can claim the blueprint while this is held.
+    let _exclusive = state.blueprints.exclusive().await;
+    if state.blueprints.claimed(&name) {
+        return Err(AppError::Conflict(format!(
+            "an app is being created from blueprint {name}; try again when it is done"
+        )));
+    }
     let meta = store.get(&name)?;
-    let info = info(&state, &name, meta).await;
+    let mut info = info(&state, &name, meta).await;
+    // A finished create may not be in the app list yet; its settings are.
+    for app in apps_on_disk_using(&state.settings.apps.root_folder, &name) {
+        if !info.used_by.contains(&app) {
+            info.used_by.push(app);
+        }
+    }
     if !info.used_by.is_empty() {
         return Err(AppError::Conflict(format!(
             "blueprint {name} is used by: {}",

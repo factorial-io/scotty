@@ -553,13 +553,15 @@ review rules and the compose deny list.
 # Upload or re-upload a blueprint directory (blueprint_manage)
 scottyctl admin:blueprints:upload <NAME> <DIRECTORY>
 
-# List uploaded blueprints, show one with its files (blueprint_manage or blueprint_approve)
+# List uploaded blueprints, show one with its files and pending version
+# (blueprint_manage or blueprint_approve)
 scottyctl admin:blueprints:list
-scottyctl admin:blueprints:get <NAME> [--show-files]
+scottyctl admin:blueprints:get <NAME> --show-files
 
-# Review (blueprint_approve, not the uploader)
-scottyctl admin:blueprints:approve <NAME> --comment "Reviewed"
-scottyctl admin:blueprints:reject <NAME> --comment "Mounts the host"
+# Review (blueprint_approve, not the uploader). Approve and reject name the
+# pending version shown by `get`; a newer upload is refused.
+scottyctl admin:blueprints:approve <NAME> --version <DIGEST> --comment "Reviewed"
+scottyctl admin:blueprints:reject <NAME> --version <DIGEST> --comment "Mounts the host"
 scottyctl admin:blueprints:revoke <NAME> --comment "No longer allowed"
 
 # Delete (blueprint_manage); refused while an app uses it

@@ -51,6 +51,13 @@ pub fn check_compose_denylist(compose: &Value) -> Result<(), Vec<Violation>> {
             let Some(opts) = volume.get("driver_opts") else {
                 continue;
             };
+            if has_interpolation(opts) {
+                deny(
+                    None,
+                    "volumes",
+                    format!("volume `{name}` uses variables in `driver_opts`"),
+                );
+            }
             if let Some(o) = opts.get("o").and_then(Value::as_str) {
                 if o.contains("bind") {
                     deny(
@@ -67,6 +74,20 @@ pub fn check_compose_denylist(compose: &Value) -> Result<(), Vec<Violation>> {
                         "volumes",
                         format!("volume `{name}` uses host device `{device}`"),
                     );
+                }
+            }
+        }
+    }
+
+    for key in ["secrets", "configs"] {
+        let Some(entries) = compose.get(key).and_then(Value::as_mapping) else {
+            continue;
+        };
+        for (name, entry) in entries {
+            if let Some(file) = entry.get("file") {
+                if let Some(detail) = path_violation(file) {
+                    let name = name.as_str().unwrap_or("?");
+                    deny(None, key, format!("`{name}`: {detail}"));
                 }
             }
         }
@@ -89,9 +110,31 @@ pub fn check_compose_denylist(compose: &Value) -> Result<(), Vec<Violation>> {
             );
         }
 
-        for key in ["network_mode", "pid", "ipc", "userns_mode"] {
-            if service.get(key).and_then(Value::as_str) == Some("host") {
-                deny(svc, key, "`host` mode is not allowed".into());
+        for key in ["network_mode", "pid", "ipc", "userns_mode", "cgroup", "uts"] {
+            if let Some(mode) = service.get(key).and_then(Value::as_str) {
+                if mode == "host" || mode.starts_with("container:") || mode.contains('$') {
+                    deny(svc, key, format!("`{mode}` is not allowed"));
+                }
+            }
+        }
+
+        if let Some(from) = service.get("volumes_from").and_then(Value::as_sequence) {
+            for entry in from.iter().filter_map(Value::as_str) {
+                if entry.starts_with("container:") || entry.contains('$') {
+                    deny(svc, "volumes_from", format!("`{entry}` is not allowed"));
+                }
+            }
+        }
+
+        // The build context and env files are read from the host.
+        for path in build_paths(service.get("build")) {
+            if let Some(detail) = path_violation(path) {
+                deny(svc, "build", detail);
+            }
+        }
+        for path in env_file_paths(service.get("env_file")) {
+            if let Some(detail) = path_violation(path) {
+                deny(svc, "env_file", detail);
             }
         }
 
@@ -183,6 +226,78 @@ fn contains_docker_sock(value: &Value) -> bool {
     }
 }
 
+/// Compose interpolates `$VAR` from the app's environment, which callers
+/// set through blueprint parameters, so a checked value could still become
+/// a host path at `docker compose up`.
+fn has_interpolation(value: &Value) -> bool {
+    match value {
+        Value::String(s) => s.contains('$'),
+        Value::Sequence(seq) => seq.iter().any(has_interpolation),
+        Value::Mapping(map) => map.values().any(has_interpolation),
+        _ => false,
+    }
+}
+
+/// A host file or directory Compose reads: refused when outside the app
+/// directory or interpolated.
+fn path_violation(path: &Value) -> Option<String> {
+    let path = path.as_str()?;
+    if path.contains('$') {
+        Some(format!("variables in `{path}` are not allowed"))
+    } else if is_host_path(path) {
+        Some(format!("host path `{path}` is not allowed"))
+    } else if escapes_app_dir(path) {
+        Some(format!("`{path}` escapes the app directory"))
+    } else {
+        None
+    }
+}
+
+/// `build: <context>` or `build: {context, dockerfile, additional_contexts}`.
+/// Remote contexts (URLs) are not host paths and pass.
+fn build_paths(build: Option<&Value>) -> Vec<&Value> {
+    let Some(build) = build else { return vec![] };
+    if build.is_string() {
+        return vec![build].into_iter().filter(|v| !is_url(v)).collect();
+    }
+    let mut paths: Vec<&Value> = ["context", "dockerfile"]
+        .iter()
+        .filter_map(|k| build.get(*k))
+        .collect();
+    if let Some(extra) = build.get("additional_contexts") {
+        match extra {
+            Value::Mapping(m) => paths.extend(m.values()),
+            Value::Sequence(s) => paths.extend(s.iter()),
+            _ => {}
+        }
+    }
+    paths.into_iter().filter(|v| !is_url(v)).collect()
+}
+
+fn is_url(value: &Value) -> bool {
+    value
+        .as_str()
+        .is_some_and(|s| s.contains("://") || s.starts_with("git@"))
+}
+
+/// `env_file: path`, a list of paths, or a list of `{path, required}`.
+fn env_file_paths(env_file: Option<&Value>) -> Vec<&Value> {
+    match env_file {
+        Some(v @ Value::String(_)) => vec![v],
+        Some(Value::Sequence(seq)) => seq
+            .iter()
+            .filter_map(|e| {
+                if e.is_string() {
+                    Some(e)
+                } else {
+                    e.get("path")
+                }
+            })
+            .collect(),
+        _ => vec![],
+    }
+}
+
 fn bind_violation(source: &str) -> Option<String> {
     if is_host_path(source) {
         Some(format!("bind mount of host path `{source}` is not allowed"))
@@ -200,11 +315,17 @@ fn volume_violation(volume: &Value) -> Option<String> {
     }
     match volume {
         Value::String(spec) => {
+            if spec.contains('$') {
+                return Some(format!("variables in volume `{spec}` are not allowed"));
+            }
             // A single element (`/data`) is an anonymous volume, no host source.
             let (source, _) = spec.split_once(':')?;
             // Sources without a path prefix are named volumes.
             let is_bind = source.starts_with(['/', '.', '~']);
             is_bind.then(|| bind_violation(source)).flatten()
+        }
+        Value::Mapping(_) if has_interpolation(volume) => {
+            Some("variables in volume definitions are not allowed".into())
         }
         Value::Mapping(_) => match volume.get("type").and_then(Value::as_str) {
             Some("npipe") => Some("npipe mounts are not allowed".into()),
@@ -236,6 +357,60 @@ mod tests {
     }
 
     #[test]
+    fn refuses_interpolated_host_access() {
+        assert_eq!(
+            refused("    volumes:\n      - \"${ROOT:-/}:/host\"\n"),
+            ["volumes"]
+        );
+        assert_eq!(
+            refused("    volumes:\n      - type: bind\n        source: ${PWD}/../..\n        target: /h\n"),
+            ["volumes"]
+        );
+        assert_eq!(
+            settings("services: {web: {image: x}}\nvolumes:\n  d:\n    driver_opts: {type: none, device: \"${D}\"}\n"),
+            ["volumes"]
+        );
+    }
+
+    #[test]
+    fn refuses_host_files_read_by_compose() {
+        assert_eq!(
+            settings(
+                "services: {web: {image: x, secrets: [s]}}\nsecrets:\n  s: {file: /etc/shadow}\n"
+            ),
+            ["secrets"]
+        );
+        assert_eq!(
+            settings("services: {web: {image: x}}\nconfigs:\n  c: {file: ../../x}\n"),
+            ["configs"]
+        );
+        assert_eq!(refused("    build: /\n"), ["build"]);
+        assert_eq!(
+            refused("    build: {context: ., dockerfile: /tmp/Dockerfile}\n"),
+            ["build"]
+        );
+        assert_eq!(refused("    env_file: /etc/environment\n"), ["env_file"]);
+        assert_eq!(refused("    env_file: [{path: ../x.env}]\n"), ["env_file"]);
+        assert!(check("services: {web: {build: ., env_file: [app.env]}}\n").is_ok());
+        assert!(check("services: {web: {build: \"https://github.com/x/y.git\"}}\n").is_ok());
+    }
+
+    #[test]
+    fn refuses_other_namespaces_and_containers() {
+        assert_eq!(refused("    cgroup: host\n"), ["cgroup"]);
+        assert_eq!(refused("    uts: host\n"), ["uts"]);
+        assert_eq!(
+            refused("    network_mode: \"container:db\"\n"),
+            ["network_mode"]
+        );
+        assert_eq!(
+            refused("    volumes_from: [\"container:other\"]\n"),
+            ["volumes_from"]
+        );
+        assert!(check("services: {web: {image: x, volumes_from: [db]}, db: {image: y}}\n").is_ok());
+    }
+
+    #[test]
     fn refuses_privileged() {
         assert_eq!(refused("    privileged: true\n"), ["privileged"]);
     }
@@ -245,7 +420,7 @@ mod tests {
         for key in ["network_mode", "pid", "ipc", "userns_mode"] {
             assert_eq!(refused(&format!("    {key}: host\n")), [key]);
         }
-        assert!(check("services:\n  web:\n    network_mode: \"container:db\"\n").is_ok());
+        assert!(check("services:\n  web:\n    network_mode: \"service:db\"\n").is_ok());
     }
 
     #[test]

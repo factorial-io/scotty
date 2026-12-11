@@ -87,8 +87,8 @@ use crate::api::rest::handlers::admin::blueprints::{
     __path_reject_blueprint_handler, __path_revoke_blueprint_handler,
     __path_upload_blueprint_handler, approve_blueprint_handler, delete_blueprint_handler,
     get_uploaded_blueprint_handler, list_uploaded_blueprints_handler, reject_blueprint_handler,
-    revoke_blueprint_handler, upload_blueprint_handler, UploadBlueprintRequest,
-    UploadedBlueprintDetails, UploadedBlueprintInfo, UploadedBlueprintList,
+    revoke_blueprint_handler, upload_blueprint_handler, BlueprintReviewRequest,
+    UploadBlueprintRequest, UploadedBlueprintDetails, UploadedBlueprintInfo, UploadedBlueprintList,
 };
 use crate::api::rest::handlers::admin::custom_actions::{
     __path_approve_action_handler, __path_get_action_details_handler,
@@ -260,7 +260,7 @@ use scotty_core::admin::{
             PendingActionInfo, PendingActionsResponse,
             // Blueprint upload schemas
             UploadBlueprintRequest, UploadedBlueprintInfo, UploadedBlueprintList,
-            UploadedBlueprintDetails, BlueprintMeta, BlueprintVersion, UploadStatus
+            UploadedBlueprintDetails, BlueprintMeta, BlueprintVersion, UploadStatus, BlueprintReviewRequest
         )
     ),
     tags(

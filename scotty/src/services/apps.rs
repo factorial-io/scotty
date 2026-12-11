@@ -237,13 +237,13 @@ pub async fn create(
 
     // Apply blueprint settings, if any.
     // Unknown and revoked blueprints are the caller's mistake, not a 500.
-    let blueprints = state.blueprints.snapshot();
-    if let Some(name) = &settings.app_blueprint {
-        if !blueprints.get(name).is_some_and(|b| !b.revoked) {
-            return Err(AppError::AppBlueprintNotFound(name.clone()));
-        }
-    }
-    let settings = settings.apply_blueprint(&blueprints)?;
+    // The claim keeps the blueprint from being deleted until the app's
+    // settings are on disk.
+    let blueprint_claim = match &settings.app_blueprint {
+        Some(name) => Some(state.blueprints.claim(name).await?),
+        None => None,
+    };
+    let settings = settings.apply_blueprint(&state.blueprints.snapshot())?;
 
     // Apply custom domains, if any.
     let settings = settings.apply_custom_domains(&payload.custom_domains)?;
@@ -275,6 +275,7 @@ pub async fn create(
         },
         requested_by: Some(user_id.to_string()),
         lock: Some(lock),
+        blueprint_claim,
     };
     create_app(state.clone(), request).await.map_err(|e| {
         error!("App create failed with: {:?}", e);

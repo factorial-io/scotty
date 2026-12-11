@@ -741,14 +741,8 @@ pub async fn list_admin_blueprints(context: &AppContext) -> anyhow::Result<()> {
     .await
 }
 
-fn is_blueprint_main_file(name: &str) -> bool {
-    let base = name.rsplit('/').next().unwrap_or(name);
-    let is_yaml = base.ends_with(".yml") || base.ends_with(".yaml");
-    base == "blueprint.yaml"
-        || (is_yaml && (base.starts_with("compose") || base.starts_with("docker-compose")))
-}
-
-/// Format the file names of one version, optionally with decoded content of the main files.
+/// Format the file names of one version, optionally with the content of every
+/// file: a reviewer approves all of them.
 fn format_blueprint_files(label: &str, files: &serde_json::Value, show: bool) -> String {
     let Some(files) = files.as_array() else {
         return String::new();
@@ -761,13 +755,11 @@ fn format_blueprint_files(label: &str, files: &serde_json::Value, show: bool) ->
     if show {
         for f in files {
             let name = f["name"].as_str().unwrap_or("");
-            if !is_blueprint_main_file(name) {
-                continue;
-            }
-            let content = BASE64_STANDARD
-                .decode(f["content"].as_str().unwrap_or(""))
-                .map(|b| String::from_utf8_lossy(&b).into_owned())
-                .unwrap_or_else(|e| format!("<invalid base64: {e}>"));
+            let content = match BASE64_STANDARD.decode(f["content"].as_str().unwrap_or("")) {
+                Ok(bytes) => String::from_utf8(bytes)
+                    .unwrap_or_else(|e| format!("<binary, {} bytes>", e.as_bytes().len())),
+                Err(e) => format!("<invalid base64: {e}>"),
+            };
             out += &format!("\n--- {label}: {name} ---\n{content}\n");
         }
     }
@@ -797,6 +789,9 @@ pub async fn get_admin_blueprint(
         ] {
             output += &format!("  {label}{value}\n");
         }
+        if let Some(digest) = b["pending"]["digest"].as_str() {
+            output += &format!("  Version:     {digest} (pass to approve/reject --version)\n");
+        }
         output += &format_blueprint_files("Approved", &b["approved_files"], cmd.show_files);
         output += &format_blueprint_files("Pending", &b["pending_files"], cmd.show_files);
         ui.success("Blueprint retrieved successfully!");
@@ -819,7 +814,7 @@ pub async fn review_blueprint(
     let result = post(
         context.server(),
         &format!("admin/blueprints/{}/{op}", cmd.name),
-        json!({ "comment": cmd.comment }),
+        json!({ "comment": cmd.comment, "version": cmd.version }),
     )
     .await?;
     ui.success(blueprint_status_line("reviewed", &result, &cmd.name));
@@ -1020,6 +1015,7 @@ mod tests {
         let cmd = AdminBlueprintReviewCommand {
             name: "hugo-site".into(),
             comment: Some("ok".into()),
+            version: Some("abc".into()),
         };
         review_blueprint(&blueprint_context(&server), &cmd, "approve")
             .await
@@ -1027,6 +1023,7 @@ mod tests {
         let body: serde_json::Value =
             serde_json::from_slice(&server.received_requests().await.unwrap()[0].body).unwrap();
         assert_eq!(body["comment"], "ok");
+        assert_eq!(body["version"], "abc");
     }
 
     #[tokio::test]

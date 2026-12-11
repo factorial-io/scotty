@@ -309,7 +309,7 @@ fn generate(kind: &str) -> Result<String, AppError> {
     })
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     bytes
         .iter()

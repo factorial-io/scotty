@@ -354,6 +354,11 @@ pub struct AdminBlueprintReviewCommand {
     /// Optional comment for the review
     #[arg(long)]
     pub comment: Option<String>,
+
+    /// The pending version you reviewed, as `admin:blueprints:get` shows it.
+    /// Required for approve and reject; a newer upload is refused.
+    #[arg(long)]
+    pub version: Option<String>,
 }
 
 #[derive(Debug, Parser)]

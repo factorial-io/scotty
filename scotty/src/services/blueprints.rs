@@ -1,39 +1,108 @@
 //! The blueprints in use: the built-in ones from `config/blueprints/` plus the
 //! approved (or revoked) uploads, swapped as a whole when uploads change.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
-use arc_swap::ArcSwap;
 use scotty_core::settings::app_blueprint::AppBlueprintMap;
-use scotty_core::settings::apps::Apps;
+use scotty_core::settings::apps::{Apps, LiveBlueprints};
 
 use super::blueprint_store::BlueprintStore;
+use crate::api::error::AppError;
+
+type Claims = Arc<Mutex<HashMap<String, usize>>>;
 
 #[derive(Debug)]
 pub struct BlueprintRegistry {
     builtin: AppBlueprintMap,
-    current: ArcSwap<AppBlueprintMap>,
+    current: LiveBlueprints,
     store: Option<BlueprintStore>,
+    /// Creates in flight, per blueprint; see [`Self::claim`].
+    claims: Claims,
+    /// Taken by [`Self::claim`] and by deletes, so a delete never sees "no
+    /// create running" while one is about to start.
+    deleting: tokio::sync::Mutex<()>,
+}
+
+/// Held by a create from blueprint `name` until the app's settings are on
+/// disk, so the blueprint is not deleted in between.
+#[derive(Debug)]
+pub struct BlueprintClaim {
+    claims: Claims,
+    name: String,
+}
+
+impl Drop for BlueprintClaim {
+    fn drop(&mut self) {
+        let mut claims = self.claims.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(count) = claims.get_mut(&self.name) {
+            *count -= 1;
+            if *count == 0 {
+                claims.remove(&self.name);
+            }
+        }
+    }
 }
 
 impl BlueprintRegistry {
+    #[cfg(test)]
     pub fn new(builtin: AppBlueprintMap) -> Self {
+        Self::with_live(builtin, LiveBlueprints::default())
+    }
+
+    fn with_live(builtin: AppBlueprintMap, current: LiveBlueprints) -> Self {
+        current.store(Arc::new(builtin.clone()));
         Self {
-            current: ArcSwap::from_pointee(builtin.clone()),
+            current,
             builtin,
             store: None,
+            claims: Claims::default(),
+            deleting: tokio::sync::Mutex::new(()),
         }
     }
 
     /// The built-in blueprints of `apps` plus the uploads stored under its
-    /// `blueprint_upload_dir`.
+    /// `blueprint_upload_dir`. Keeps `apps.live_blueprints` current, so the
+    /// settings' own lookups (domain suffix, blocked paths) see uploads.
     pub fn from_settings(apps: &Apps) -> Self {
         let registry = Self {
             store: Some(BlueprintStore::new(&apps.blueprint_upload_dir)),
-            ..Self::new(apps.blueprints.clone())
+            ..Self::with_live(apps.blueprints.clone(), apps.live_blueprints.clone())
         };
         registry.reload();
         registry
+    }
+
+    /// Claim usable (approved, not revoked) blueprint `name` for a create.
+    pub async fn claim(&self, name: &str) -> Result<BlueprintClaim, AppError> {
+        let _deleting = self.deleting.lock().await;
+        if !self.snapshot().get(name).is_some_and(|b| !b.revoked) {
+            return Err(AppError::AppBlueprintNotFound(name.to_string()));
+        }
+        *self
+            .claims
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(name.to_string())
+            .or_default() += 1;
+        Ok(BlueprintClaim {
+            claims: self.claims.clone(),
+            name: name.to_string(),
+        })
+    }
+
+    /// Hold while checking that `name` is unused and deleting it: no create
+    /// can claim it meanwhile.
+    pub async fn exclusive(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.deleting.lock().await
+    }
+
+    /// A create from `name` is in flight.
+    pub fn claimed(&self, name: &str) -> bool {
+        self.claims
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains_key(name)
     }
 
     pub fn store(&self) -> Option<&BlueprintStore> {
@@ -43,7 +112,7 @@ impl BlueprintRegistry {
     /// Re-read the uploads after the store changed.
     pub fn reload(&self) {
         if let Some(store) = &self.store {
-            self.set_uploaded(store.load());
+            store.load_with(|uploaded| self.set_uploaded(uploaded));
         }
     }
 

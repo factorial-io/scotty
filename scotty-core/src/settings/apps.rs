@@ -25,7 +25,15 @@ pub struct Apps {
     /// Where uploaded blueprints are stored; must be on a persistent volume.
     #[serde(default = "default_blueprint_upload_dir")]
     pub blueprint_upload_dir: String,
+    /// The blueprints in use, built-in plus uploaded, kept current by the
+    /// server's blueprint registry. Empty until the registry fills it, then
+    /// lookups fall back to `blueprints`. Shared by every clone.
+    #[serde(skip)]
+    pub live_blueprints: LiveBlueprints,
 }
+
+/// Swappable map of the blueprints in use; see [`Apps::live_blueprints`].
+pub type LiveBlueprints = std::sync::Arc<arc_swap::ArcSwap<AppBlueprintMap>>;
 
 fn default_blueprint_upload_dir() -> String {
     "data/blueprints".to_string()
@@ -38,19 +46,34 @@ fn default_max_operation_duration() -> SchedulerInterval {
 impl Apps {
     /// Domain suffix for an app: config override for its blueprint, then the
     /// blueprint's own suffix, then the global one.
-    pub fn domain_suffix_for(&self, blueprint: Option<&str>) -> &str {
+    pub fn domain_suffix_for(&self, blueprint: Option<&str>) -> String {
         blueprint
             .and_then(|name| {
-                self.blueprint_domain_suffixes.get(name).or_else(|| {
-                    self.blueprints
-                        .get(name)?
-                        .template
-                        .as_ref()?
-                        .domain_suffix
-                        .as_ref()
-                })
+                self.blueprint_domain_suffixes
+                    .get(name)
+                    .cloned()
+                    .or_else(|| {
+                        self.with_blueprint(name, |bp| bp.template.as_ref()?.domain_suffix.clone())
+                            .flatten()
+                    })
             })
-            .map_or(&self.domain_suffix, |s| s)
+            .unwrap_or_else(|| self.domain_suffix.clone())
+    }
+
+    /// Run `f` on blueprint `name` from the live map, or from `blueprints`
+    /// while the live map is empty.
+    fn with_blueprint<R>(
+        &self,
+        name: &str,
+        f: impl FnOnce(&super::app_blueprint::AppBlueprint) -> R,
+    ) -> Option<R> {
+        let live = self.live_blueprints.load();
+        let map = if live.is_empty() {
+            &self.blueprints
+        } else {
+            &**live
+        };
+        map.get(name).map(f)
     }
 
     /// Effective blocked paths of an app: the global list plus the list of
@@ -58,11 +81,10 @@ impl Apps {
     /// so an unknown blueprint contributes nothing.
     pub fn blocked_paths_for(&self, blueprint: Option<&str>) -> Vec<String> {
         let from_blueprint = blueprint
-            .and_then(|name| self.blueprints.get(name))
-            .map(|bp| bp.blocked_paths.as_slice())
+            .and_then(|name| self.with_blueprint(name, |bp| bp.blocked_paths.clone()))
             .unwrap_or_default();
         let set: std::collections::BTreeSet<&String> =
-            self.blocked_paths.iter().chain(from_blueprint).collect();
+            self.blocked_paths.iter().chain(&from_blueprint).collect();
         set.into_iter().cloned().collect()
     }
 
@@ -79,37 +101,44 @@ impl Apps {
                 .map(|(name, bp)| (format!("blueprint {name}"), &bp.blocked_paths)),
         );
         for (origin, entries) in origins {
-            for entry in entries {
-                let Some(rest) = entry.strip_prefix('/') else {
-                    return Err(format!(
-                        "invalid blocked path {entry:?} in {origin}: must start with '/'"
-                    ));
-                };
-                if rest.is_empty() {
-                    return Err(format!(
-                        "invalid blocked path {entry:?} in {origin}: '/' alone would block the whole app"
-                    ));
-                }
-                if !entry
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || "/._~-".contains(c))
-                {
-                    return Err(format!(
-                        "invalid blocked path {entry:?} in {origin}: may contain only letters, digits and / . _ ~ - (write it decoded, without % escapes)"
-                    ));
-                }
-                // A trailing '/' leaves an empty last segment, which is fine.
-                let segments: Vec<&str> = rest.split('/').collect();
-                let (_, inner) = segments.split_last().unwrap_or((&"", &[]));
-                if inner.contains(&"") || segments.iter().any(|s| *s == "." || *s == "..") {
-                    return Err(format!(
-                        "invalid blocked path {entry:?} in {origin}: must not contain '//', '.' or '..' segments, Traefik cleans those from requests so the entry would never match"
-                    ));
-                }
-            }
+            check_blocked_path_entries(&origin, entries)?;
         }
         Ok(())
     }
+}
+
+/// The rules of [`Apps::check_blocked_paths`] for one list; `origin` names
+/// the list in errors. Also run on uploaded blueprints.
+pub fn check_blocked_path_entries(origin: &str, entries: &[String]) -> Result<(), String> {
+    for entry in entries {
+        let Some(rest) = entry.strip_prefix('/') else {
+            return Err(format!(
+                "invalid blocked path {entry:?} in {origin}: must start with '/'"
+            ));
+        };
+        if rest.is_empty() {
+            return Err(format!(
+                "invalid blocked path {entry:?} in {origin}: '/' alone would block the whole app"
+            ));
+        }
+        if !entry
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "/._~-".contains(c))
+        {
+            return Err(format!(
+                        "invalid blocked path {entry:?} in {origin}: may contain only letters, digits and / . _ ~ - (write it decoded, without % escapes)"
+                    ));
+        }
+        // A trailing '/' leaves an empty last segment, which is fine.
+        let segments: Vec<&str> = rest.split('/').collect();
+        let (_, inner) = segments.split_last().unwrap_or((&"", &[]));
+        if inner.contains(&"") || segments.iter().any(|s| *s == "." || *s == "..") {
+            return Err(format!(
+                        "invalid blocked path {entry:?} in {origin}: must not contain '//', '.' or '..' segments, Traefik cleans those from requests so the entry would never match"
+                    ));
+        }
+    }
+    Ok(())
 }
 
 impl Default for Apps {
@@ -123,6 +152,7 @@ impl Default for Apps {
             max_operation_duration: default_max_operation_duration(),
             blocked_paths: Vec::new(),
             blueprint_upload_dir: default_blueprint_upload_dir(),
+            live_blueprints: LiveBlueprints::default(),
         }
     }
 }
@@ -145,6 +175,19 @@ mod tests {
             blueprints: HashMap::from([("drupal".to_string(), blueprint)]),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn lookups_see_blueprints_only_in_the_live_map() {
+        let a = apps(&["/.git/"], &[]);
+        let uploaded = AppBlueprint {
+            blocked_paths: vec!["/admin/".into()],
+            ..a.blueprints["drupal"].clone()
+        };
+        let mut live = a.blueprints.clone();
+        live.insert("hugo".into(), uploaded);
+        a.live_blueprints.store(std::sync::Arc::new(live));
+        assert_eq!(a.blocked_paths_for(Some("hugo")), vec!["/.git/", "/admin/"]);
     }
 
     #[test]

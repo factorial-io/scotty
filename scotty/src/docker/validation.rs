@@ -111,12 +111,23 @@ pub fn validate_docker_compose_content(
     let docker_compose_data: serde_norway::Value = serde_norway::from_slice(docker_compose_content)
         .map_err(|_| AppError::InvalidDockerComposeFile)?;
 
-    // Get list of available services and perform validations
-    let available_services = get_available_services(&docker_compose_data)?;
-    validate_public_services_exist(&available_services, public_service_names)?;
-    validate_no_ports_exposed(&docker_compose_data)?;
+    let available_services =
+        validate_compose_structure(&docker_compose_data, public_service_names)?;
     check_for_environment_variables(&docker_compose_data, env_vars)?;
 
+    Ok(available_services)
+}
+
+/// The checks of [`validate_docker_compose_content`] that need no
+/// environment: services exist, the public ones among them, no `ports`.
+/// Also run on uploaded blueprints, whose environment comes at create.
+pub fn validate_compose_structure(
+    docker_compose_data: &serde_norway::Value,
+    public_service_names: &[String],
+) -> Result<Vec<String>, AppError> {
+    let available_services = get_available_services(docker_compose_data)?;
+    validate_public_services_exist(&available_services, public_service_names)?;
+    validate_no_ports_exposed(docker_compose_data)?;
     Ok(available_services)
 }
 

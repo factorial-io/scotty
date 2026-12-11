@@ -10,14 +10,16 @@ use std::sync::Mutex;
 use jiff::Timestamp;
 use scotty_core::apps::file_list::File;
 use scotty_core::settings::app_blueprint::{load_blueprint_dir, AppBlueprintMap};
+use scotty_core::settings::apps::check_blocked_path_entries;
 use scotty_core::utils::compose::find_config_file_in_dir;
 use scotty_types::time;
 use serde::{Deserialize, Serialize};
 use tracing::{error, info};
 
 use crate::api::error::AppError;
-use crate::docker::blueprint_template::check_template;
+use crate::docker::blueprint_template::{check_template, is_compose_file, is_env_file};
 use crate::docker::compose_policy::check_compose_denylist;
+use crate::docker::validation::validate_compose_structure;
 
 const META: &str = "meta.yaml";
 const APPROVED: &str = "approved";
@@ -43,11 +45,16 @@ pub struct BlueprintVersion {
     pub review_comment: Option<String>,
     #[serde(default)]
     pub revoked: bool,
+    /// Identifies the reviewed content (see `digest`); approve and reject
+    /// name it, so a version swapped after review is not approved.
+    #[serde(default)]
+    pub digest: String,
 }
 
 impl BlueprintVersion {
-    fn new(user: &str) -> Self {
+    fn new(user: &str, digest: String) -> Self {
         Self {
+            digest,
             uploaded_by: user.to_string(),
             uploaded_at: Timestamp::now(),
             reviewed_by: None,
@@ -143,17 +150,57 @@ fn io(e: std::io::Error) -> AppError {
     AppError::InternalServerError(e.to_string())
 }
 
-/// Checks a blueprint directory like an upload: the startup checks plus the
-/// compose deny list.
+/// Every file below `dir` as a relative path, sorted.
+fn relative_files(dir: &Path) -> Result<Vec<String>, String> {
+    let mut files = vec![];
+    for entry in walkdir::WalkDir::new(dir).sort_by_file_name() {
+        let entry = entry.map_err(|e| e.to_string())?;
+        if entry.file_type().is_file() {
+            let rel = entry.path().strip_prefix(dir).expect("below root");
+            files.push(rel.to_string_lossy().to_string());
+        }
+    }
+    Ok(files)
+}
+
+/// Checks a blueprint directory like an upload: the startup checks of a
+/// built-in blueprint, the compose checks of app create (no `ports`, public
+/// services exist) and the compose deny list.
 fn check_dir(dir: &Path) -> Result<scotty_core::settings::app_blueprint::AppBlueprint, String> {
     let blueprint = load_blueprint_dir(dir)?;
     if let Some(t) = &blueprint.template {
         check_template(t)?;
     }
+    check_blocked_path_entries("the blueprint", &blueprint.blocked_paths)?;
+
+    // Compose reads more than the file Scotty checks: a second compose file,
+    // an override or a `.env` would run unchecked.
     let compose_path = find_config_file_in_dir(dir).ok_or("no compose file")?;
+    let files = relative_files(dir)?;
+    if let Some(env) = files.iter().find(|f| is_env_file(f)) {
+        return Err(format!("`{env}`: env files are not allowed"));
+    }
+    let compose_files: Vec<&String> = files.iter().filter(|f| is_compose_file(f)).collect();
+    if compose_files.len() > 1 {
+        return Err(format!(
+            "only one compose file is allowed, no overrides; found {}",
+            compose_files
+                .iter()
+                .map(|f| format!("`{f}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+
     let compose: serde_norway::Value =
         serde_norway::from_slice(&std::fs::read(&compose_path).map_err(|e| e.to_string())?)
             .map_err(|e| format!("invalid compose file: {e}"))?;
+    let public: Vec<String> = blueprint
+        .public_services
+        .iter()
+        .flat_map(|m| m.keys().cloned())
+        .collect();
+    validate_compose_structure(&compose, &public).map_err(|e| e.to_string())?;
     check_compose_denylist(&compose).map_err(|violations| {
         violations
             .iter()
@@ -164,17 +211,30 @@ fn check_dir(dir: &Path) -> Result<scotty_core::settings::app_blueprint::AppBlue
     Ok(blueprint)
 }
 
-/// What needs re-approval: the compose file (line endings normalized) and
-/// the `actions` of `blueprint.yaml` (parsed, so formatting does not count).
-fn reviewed_parts(dir: &Path) -> Option<(Vec<u8>, serde_norway::Value)> {
-    let compose = std::fs::read(find_config_file_in_dir(dir)?).ok()?;
-    let compose = String::from_utf8_lossy(&compose)
-        .replace("\r\n", "\n")
-        .into_bytes();
-    let yaml: serde_norway::Value =
-        serde_norway::from_slice(&std::fs::read(dir.join("blueprint.yaml")).ok()?).ok()?;
-    let actions = yaml.get("actions").cloned().unwrap_or_default();
-    Some((compose, actions))
+/// What needs re-approval: every file, with `blueprint.yaml` parsed and
+/// without `name` and `description`, the only parts that may change
+/// unreviewed. Returns a hex SHA-256.
+fn digest(dir: &Path) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for file in relative_files(dir).ok()? {
+        let bytes = std::fs::read(dir.join(&file)).ok()?;
+        let bytes = if file == "blueprint.yaml" {
+            let mut yaml: serde_json::Value = serde_norway::from_slice(&bytes).ok()?;
+            if let Some(map) = yaml.as_object_mut() {
+                map.remove("name");
+                map.remove("description");
+            }
+            serde_json::to_vec(&yaml).ok()?
+        } else {
+            bytes
+        };
+        h.update((file.len() as u64).to_le_bytes());
+        h.update(file.as_bytes());
+        h.update((bytes.len() as u64).to_le_bytes());
+        h.update(&bytes);
+    }
+    Some(crate::docker::blueprint_template::hex(&h.finalize()))
 }
 
 /// Replace `target` with `source` (both directories under the same parent).
@@ -271,9 +331,11 @@ impl BlueprintStore {
 
         let name_dir = self.name_dir(name);
         let mut meta = self.read_meta(name)?.unwrap_or_default();
-        let unchanged = meta.usable()
-            && reviewed_parts(tmp).is_some()
-            && reviewed_parts(tmp) == reviewed_parts(&name_dir.join(APPROVED));
+        let new_digest = digest(tmp).ok_or_else(|| {
+            AppError::InternalServerError(format!("can't read the upload of {name}"))
+        })?;
+        let unchanged =
+            meta.usable() && digest(&name_dir.join(APPROVED)).as_ref() == Some(&new_digest);
         if unchanged {
             replace_dir(tmp, &name_dir.join(APPROVED)).map_err(io)?;
             if let Some(approved) = meta.approved.as_mut() {
@@ -285,7 +347,7 @@ impl BlueprintStore {
             }
         } else {
             replace_dir(tmp, &name_dir.join(PENDING)).map_err(io)?;
-            meta.pending = Some(BlueprintVersion::new(user));
+            meta.pending = Some(BlueprintVersion::new(user, new_digest));
         }
         self.write_meta(name, &meta)?;
         info!(blueprint = name, user, unchanged, "blueprint uploaded");
@@ -293,12 +355,14 @@ impl BlueprintStore {
     }
 
     /// Approve or reject the pending version, or revoke the approved one.
+    /// Approve and reject name the pending version by its `digest`.
     pub fn review(
         &self,
         name: &str,
         review: Review,
         user: &str,
         comment: Option<String>,
+        version: Option<&str>,
     ) -> Result<BlueprintMeta, AppError> {
         let _guard = self.guard();
         let mut meta = self.meta(name)?;
@@ -308,6 +372,16 @@ impl BlueprintStore {
                 let pending = meta.pending.take().ok_or_else(|| {
                     AppError::BadRequest(format!("blueprint {name} has no pending version"))
                 })?;
+                let Some(version) = version else {
+                    return Err(AppError::BadRequest(format!(
+                        "name the pending version of {name} you reviewed (its digest)"
+                    )));
+                };
+                if pending.digest != version {
+                    return Err(AppError::Conflict(format!(
+                        "the pending version of {name} is no longer the one you reviewed; review it again"
+                    )));
+                }
                 if pending.uploaded_by == user {
                     return Err(AppError::ScopeAccessDenied(format!(
                         "you uploaded this version of {name}; another user must review it"
@@ -392,6 +466,13 @@ impl BlueprintStore {
         Ok(files)
     }
 
+    /// Load the approved versions and hand them to `f` while no write runs,
+    /// so concurrent reloads apply in the order of the writes.
+    pub fn load_with(&self, f: impl FnOnce(AppBlueprintMap)) {
+        let _guard = self.guard();
+        f(self.load());
+    }
+
     /// The approved (and revoked) versions, as blueprints. A version that no
     /// longer passes the checks is left out and logged.
     pub fn load(&self) -> AppBlueprintMap {
@@ -442,8 +523,74 @@ mod tests {
         (dir, store)
     }
 
+    fn pending_digest(store: &BlueprintStore) -> String {
+        store.get("hugo").unwrap().pending.unwrap().digest
+    }
+
     fn approve(store: &BlueprintStore) {
-        store.review("hugo", Review::Approve, "bob", None).unwrap();
+        let version = pending_digest(store);
+        store
+            .review("hugo", Review::Approve, "bob", None, Some(&version))
+            .unwrap();
+    }
+
+    #[test]
+    fn approve_needs_the_reviewed_version() {
+        let (_dir, store) = store();
+        store.upload("hugo", &files(YAML, COMPOSE), "ann").unwrap();
+        let seen = pending_digest(&store);
+        let swapped = "services:\n  web:\n    image: nginx:alpine\n";
+        store.upload("hugo", &files(YAML, swapped), "ann").unwrap();
+        let err = store
+            .review("hugo", Review::Approve, "bob", None, Some(&seen))
+            .unwrap_err();
+        assert!(matches!(err, AppError::Conflict(_)));
+        let err = store
+            .review("hugo", Review::Approve, "bob", None, None)
+            .unwrap_err();
+        assert!(matches!(err, AppError::BadRequest(_)));
+        assert_eq!(store.get("hugo").unwrap().status(), UploadStatus::Pending);
+    }
+
+    #[test]
+    fn any_file_change_but_name_and_description_needs_approval() {
+        let (_dir, store) = store();
+        store.upload("hugo", &files(YAML, COMPOSE), "ann").unwrap();
+        approve(&store);
+        let renamed = YAML.replace("name: Hugo", "name: Hugo 2");
+        store
+            .upload("hugo", &files(&renamed, COMPOSE), "ann")
+            .unwrap();
+        assert!(store.get("hugo").unwrap().pending.is_none());
+
+        let mut with_dockerfile = files(YAML, COMPOSE);
+        with_dockerfile.push(file("Dockerfile", "FROM evil"));
+        store.upload("hugo", &with_dockerfile, "ann").unwrap();
+        assert!(store.get("hugo").unwrap().pending.is_some());
+    }
+
+    #[test]
+    fn refuses_extra_compose_env_ports_and_bad_blocked_paths() {
+        let (_dir, store) = store();
+        let mut two = files(YAML, COMPOSE);
+        two.push(file(
+            "compose.yaml",
+            "services:\n  web:\n    image: x\n    privileged: true\n",
+        ));
+        let mut over = files(YAML, COMPOSE);
+        over.push(file("docker-compose.override.yml", "services: {}\n"));
+        let mut env = files(YAML, COMPOSE);
+        env.push(file(".env", "COMPOSE_FILE=x.yml"));
+        let ports = files(
+            YAML,
+            "services:\n  web:\n    image: x\n    ports: [\"80:80\"]\n",
+        );
+        let blocked = files(&format!("{YAML}blocked_paths: [\"/a`b\"]\n"), COMPOSE);
+        for upload in [two, over, env, ports, blocked] {
+            let err = store.upload("hugo", &upload, "ann").unwrap_err();
+            assert!(matches!(err, AppError::BadRequest(_)), "{err:?}");
+        }
+        assert!(store.get("hugo").is_err(), "nothing stored");
     }
 
     #[test]
@@ -453,7 +600,9 @@ mod tests {
         approve(&store);
         let changed = "services:\n  web:\n    image: nginx:alpine\n";
         store.upload("hugo", &files(YAML, changed), "ann").unwrap();
-        store.review("hugo", Review::Revoke, "bob", None).unwrap();
+        store
+            .review("hugo", Review::Revoke, "bob", None, None)
+            .unwrap();
         let meta = store.get("hugo").unwrap();
         assert_eq!(meta.status(), UploadStatus::Revoked);
         assert!(meta.pending.is_some());
@@ -481,7 +630,13 @@ mod tests {
         let (_dir, store) = store();
         store.upload("hugo", &files(YAML, COMPOSE), "ann").unwrap();
         let err = store
-            .review("hugo", Review::Approve, "ann", None)
+            .review(
+                "hugo",
+                Review::Approve,
+                "ann",
+                None,
+                Some(&pending_digest(&store)),
+            )
             .unwrap_err();
         assert!(matches!(err, AppError::ScopeAccessDenied(_)));
         assert_eq!(store.get("hugo").unwrap().status(), UploadStatus::Pending);
@@ -569,10 +724,14 @@ mod tests {
         let (_dir, store) = store();
         store.upload("hugo", &files(YAML, COMPOSE), "ann").unwrap();
         approve(&store);
-        store.review("hugo", Review::Revoke, "bob", None).unwrap();
+        store
+            .review("hugo", Review::Revoke, "bob", None, None)
+            .unwrap();
         assert!(store.load()["hugo"].revoked);
         assert_eq!(store.get("hugo").unwrap().status(), UploadStatus::Revoked);
-        assert!(store.review("hugo", Review::Revoke, "bob", None).is_err());
+        assert!(store
+            .review("hugo", Review::Revoke, "bob", None, None)
+            .is_err());
     }
 
     #[test]

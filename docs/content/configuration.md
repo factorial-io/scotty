@@ -961,17 +961,26 @@ approved can run anything on the Docker host. Three gates guard it:
    people as possible.
 2. **Review.** A new upload is `pending` and cannot be used until someone
    with `blueprint_approve` approves it. Nobody can review their own upload.
-   A re-upload needs approval again when its compose file or its `actions`
-   change; other changes (schema, payload globs, template files, description)
-   take effect at once. While a re-upload waits, the last approved version
-   stays live.
-3. **Compose deny list.** An upload is refused before review if its compose
-   file uses any of: `privileged`, `network_mode`/`pid`/`ipc`/`userns_mode:
-   host`, `cap_add`, `devices`, `security_opt` with `unconfined` or
-   `label:disable`, bind mounts of host paths or paths outside the app
-   directory, the Docker socket, volumes with bind or host-device
-   `driver_opts`, `include`, or `extends` from another file. The list only
-   blocks what it names: review is still needed.
+   A re-upload needs approval again when any file changes; only the `name`
+   and `description` in `blueprint.yaml` take effect at once. While a
+   re-upload waits, the last approved version stays live. Approve and reject
+   name the pending version (its digest, shown by `admin:blueprints:get`), so
+   a version replaced after the reviewer read it is refused with `409`.
+   The check compares user identities: someone who holds both permissions
+   under two identities (an OAuth login and a bearer token) could approve
+   their own upload. Give the two permissions to different people.
+3. **Upload checks.** An upload is refused before review unless it has
+   exactly one compose file (no second compose file, no override, no `.env`),
+   passes the checks app create applies to a compose file (no `ports`, every
+   public service exists), has valid `blocked_paths`, and avoids the compose
+   deny list: `privileged`; `host` or `container:` modes for `network_mode`,
+   `pid`, `ipc`, `userns_mode`, `cgroup` and `uts`; `volumes_from` another
+   container; `cap_add`; `devices`; `security_opt` with `unconfined` or
+   `label:disable`; bind mounts, `build` contexts, `env_file`s and
+   `secrets`/`configs` files outside the app directory; the Docker socket;
+   volumes with bind or host-device `driver_opts`; `$` variables in any of
+   these; `include`; and `extends` from another file. The list only blocks
+   what it names: review is still needed.
 
 Uploads cannot use a built-in blueprint's name. Revoking a blueprint stops new
 apps from using it; existing apps keep their hooks and custom actions. A
