@@ -2,6 +2,7 @@
 //! target? Every check and enforcement point goes through [`Grants::decide`].
 
 use std::collections::HashMap;
+use std::fmt;
 
 use super::policy::{Grants, Policy, ScopeGrant};
 use super::types::Permission;
@@ -31,11 +32,14 @@ impl<'a> Action<'a> {
         blueprint.map_or(Self::Permission(Permission::Create), Self::CreateFrom)
     }
 
-    /// The one refusal reason every enforcement point reports.
-    fn denial(self) -> String {
+    /// The refusal reason when the user lacks this action in the target's
+    /// scopes.
+    fn denial(self) -> DenyReason {
         match self {
-            Self::Permission(p) => format!("user lacks {} permission", p.as_str()),
-            Self::CreateFrom(bp) => format!("user lacks create permission (or create:{bp})"),
+            Self::Permission(p) => DenyReason::LacksPermission(p),
+            Self::CreateFrom(bp) => DenyReason::LacksCreateFrom {
+                blueprint: bp.to_string(),
+            },
         }
     }
 }
@@ -59,7 +63,35 @@ pub enum Target<'a> {
 pub enum Decision {
     Allow,
     /// Refused, with the reason to report.
-    Deny(String),
+    Deny(DenyReason),
+}
+
+/// Why [`Grants::decide`] refused. Its `Display` is the one wording every
+/// enforcement point reports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DenyReason {
+    /// The app is unknown, or in none of the scopes the user holds anything
+    /// in. One variant for both, so the reason does not reveal whether the
+    /// app exists.
+    NotFoundOrOutOfScope { app: String },
+    /// The user holds a scope of the target, but not this permission there.
+    LacksPermission(Permission),
+    /// The user lacks `create` and `create:<blueprint>`.
+    LacksCreateFrom { blueprint: String },
+}
+
+impl fmt::Display for DenyReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotFoundOrOutOfScope { app } => {
+                write!(f, "app `{app}` not found or not in any of your scopes")
+            }
+            Self::LacksPermission(p) => write!(f, "user lacks {} permission", p.as_str()),
+            Self::LacksCreateFrom { blueprint } => {
+                write!(f, "user lacks create permission (or create:{blueprint})")
+            }
+        }
+    }
 }
 
 impl Decision {
@@ -103,19 +135,12 @@ impl Grants {
             // One wording for "unknown" and "in none of your scopes", so the
             // reason does not reveal whether the app exists.
             Target::App(app) if !self.holds_any(apps.get(app).map_or(&[], Vec::as_slice)) => {
-                Decision::Deny(format!(
-                    "app `{app}` not found or not in any of your scopes"
-                ))
+                Decision::Deny(DenyReason::NotFoundOrOutOfScope {
+                    app: app.to_string(),
+                })
             }
             _ => Decision::Deny(action.denial()),
         }
-    }
-
-    /// Whether the user holds anything in at least one of `scopes`.
-    fn holds_any(&self, scopes: &[String]) -> bool {
-        scopes
-            .iter()
-            .any(|s| self.scopes().get(s).is_some_and(|g| !g.is_empty()))
     }
 }
 
@@ -258,14 +283,32 @@ assignments:
         let deny = |action| policy().decide(&apps(), "nobody@example.com", action, Target::Global);
         assert_eq!(
             deny(MANAGE),
-            Decision::Deny("user lacks manage permission".into())
+            Decision::Deny(DenyReason::LacksPermission(Permission::Manage))
         );
-        let decision = deny(Action::CreateFrom("static-html"));
-        assert!(
-            matches!(&decision, Decision::Deny(reason)
-                if reason.contains("lacks create permission")
-                    && reason.contains("create:static-html")),
-            "{decision:?}"
+        assert_eq!(
+            deny(Action::CreateFrom("static-html")),
+            Decision::Deny(DenyReason::LacksCreateFrom {
+                blueprint: "static-html".into()
+            })
+        );
+    }
+
+    #[test]
+    fn deny_reason_wording() {
+        assert_eq!(
+            DenyReason::LacksPermission(Permission::Manage).to_string(),
+            "user lacks manage permission"
+        );
+        assert_eq!(
+            DenyReason::LacksCreateFrom {
+                blueprint: "static-html".into()
+            }
+            .to_string(),
+            "user lacks create permission (or create:static-html)"
+        );
+        assert_eq!(
+            DenyReason::NotFoundOrOutOfScope { app: "foo".into() }.to_string(),
+            "app `foo` not found or not in any of your scopes"
         );
     }
 
@@ -279,7 +322,7 @@ assignments:
         for app in ["unknown", "app-none", "app-c"] {
             assert_eq!(
                 reason(app),
-                format!("app `{app}` not found or not in any of your scopes")
+                DenyReason::NotFoundOrOutOfScope { app: app.into() }
             );
         }
         // In a scope Ann holds, without the permission there.
@@ -290,13 +333,13 @@ assignments:
                 Action::Permission(Permission::Destroy),
                 Target::App("app-a")
             ),
-            Decision::Deny("user lacks destroy permission".into())
+            Decision::Deny(DenyReason::LacksPermission(Permission::Destroy))
         );
         // Only `view` in beta, so `manage` on a beta-only app names the
         // permission.
         assert_eq!(
             policy().decide(&apps(), ANN, MANAGE, Target::App("app-b")),
-            Decision::Deny("user lacks manage permission".into())
+            Decision::Deny(DenyReason::LacksPermission(Permission::Manage))
         );
     }
 

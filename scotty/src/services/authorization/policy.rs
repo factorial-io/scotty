@@ -216,7 +216,7 @@ impl ScopeGrant {
         }
     }
 
-    pub(super) fn is_empty(&self) -> bool {
+    fn is_empty(&self) -> bool {
         self.permissions.is_empty() && self.blueprints.is_empty()
     }
 }
@@ -236,6 +236,13 @@ impl Grants {
     /// Whether the user holds no permission in any scope.
     pub fn is_empty(&self) -> bool {
         self.scopes.values().all(ScopeGrant::is_empty)
+    }
+
+    /// Whether the user holds anything in at least one of `scopes`.
+    pub fn holds_any(&self, scopes: &[String]) -> bool {
+        scopes
+            .iter()
+            .any(|s| self.scopes.get(s).is_some_and(|g| !g.is_empty()))
     }
 }
 

@@ -108,7 +108,9 @@ impl AuthorizationService {
             Decision::Allow => Ok(()),
             Decision::Deny(reason) => {
                 warn!(?action, ?target, "Access denied for {user}: {reason}");
-                Err(crate::api::error::AppError::ScopeAccessDenied(reason))
+                Err(crate::api::error::AppError::ScopeAccessDenied(
+                    reason.to_string(),
+                ))
             }
         }
     }

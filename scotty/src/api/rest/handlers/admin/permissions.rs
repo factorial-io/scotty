@@ -93,7 +93,7 @@ pub async fn test_permission_handler(
         allowed: decision.is_allowed(),
         reason: match decision {
             Decision::Allow => None,
-            Decision::Deny(reason) => Some(reason),
+            Decision::Deny(reason) => Some(reason.to_string()),
         },
     };
 

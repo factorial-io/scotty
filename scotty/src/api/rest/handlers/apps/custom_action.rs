@@ -13,7 +13,7 @@ use crate::{
     app_state::SharedAppState,
     docker::run_app_custom_action::run_app_custom_action,
     services::{
-        authorization::decision::{Decision, Target},
+        authorization::decision::{Decision, DenyReason, Target},
         AuthorizationService,
     },
 };
@@ -74,7 +74,7 @@ pub async fn run_custom_action_handler(
             .auth_service
             .decide(&user_id, permission.into(), Target::App(&app_name))
     };
-    if let (Decision::Deny(read), Decision::Deny(write)) = (
+    if let (Decision::Deny(read), Decision::Deny(_)) = (
         decide(Permission::ActionRead),
         decide(Permission::ActionWrite),
     ) {
@@ -82,12 +82,13 @@ pub async fn run_custom_action_handler(
             "Access denied: user {} has no action permission on app '{}'",
             auth_context.user.email, app_name
         );
-        // Both reasons agree only when they do not name the permission (the
-        // app is unknown or in none of the user's scopes); report that one.
-        let reason = if read == write {
-            read
-        } else {
-            "user lacks action_read or action_write permission".to_string()
+        // An unknown or out-of-scope app is refused for both permissions with
+        // the same reason; report it. Otherwise name both permissions.
+        let reason = match read {
+            DenyReason::NotFoundOrOutOfScope { .. } => read.to_string(),
+            DenyReason::LacksPermission(_) | DenyReason::LacksCreateFrom { .. } => {
+                "user lacks action_read or action_write permission".to_string()
+            }
         };
         return Err(AppError::ScopeAccessDenied(reason));
     }
