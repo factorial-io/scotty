@@ -38,6 +38,8 @@
 	}
 
 	// App actions win over blueprint actions of the same name, as on the server.
+	// The server does not fall back to the blueprint when the app action cannot
+	// run, so a pending or expired app action hides the blueprint one too.
 	function mergeActions(
 		fromBlueprint: CustomAction[],
 		ownActions: Record<string, AppCustomAction> | undefined
@@ -117,7 +119,7 @@
 
 	async function triggerCustomAction(actionName: string) {
 		const action = customActions.find((a) => a.name === actionName);
-		if (!action || !isAvailable(action, busy) || !isSupported() || !canManage) return;
+		if (!action || !isAvailable(action, busy) || !supported || !canManage) return;
 
 		try {
 			currentAction = actionName;
@@ -131,20 +133,18 @@
 		}
 	}
 
-	// Check if the app is in a supported state for custom actions
-	function isSupported(): boolean {
-		return app.status === 'Running';
-	}
+	// Custom actions run only on a running app.
+	$: supported = app.status === 'Running';
 
 	// Update the exported hasActions variable reactively
-	$: hasActions = customActions.length > 0 && canManage && app.status === 'Running';
+	$: hasActions = customActions.length > 0 && canManage && supported;
 </script>
 
 {#if hasActions}
 	<DropdownMenu.Root>
 		<DropdownMenu.Trigger
 			class="btn outline"
-			disabled={currentAction !== null || !canManage || !isSupported()}
+			disabled={currentAction !== null || !canManage || !supported}
 		>
 			{#if currentAction || app.operation}
 				<Icon icon="ph:spinner" class="ic sm spin" aria-hidden="true" />
@@ -159,7 +159,7 @@
 				<div class="hd">Custom actions</div>
 				{#each customActions as action (action.name)}
 					<DropdownMenu.Item
-						disabled={!isAvailable(action, busy) || !canManage || !isSupported()}
+						disabled={!isAvailable(action, busy) || !canManage || !supported}
 						onSelect={() => triggerCustomAction(action.name)}
 						data-action={action.name}
 					>

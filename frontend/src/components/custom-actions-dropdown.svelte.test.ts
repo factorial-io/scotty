@@ -133,6 +133,16 @@ describe('custom-actions-dropdown', () => {
 		expect(result.buttons.migrate.disabled).toBe(false);
 	});
 
+	it('hides a blueprint action shadowed by an app action that cannot run', async () => {
+		const settings = {
+			app_blueprint: 'bp',
+			custom_actions: { migrate: own('migrate', { status: 'pending' }) }
+		};
+		const result = await render({ app: app(null, settings), canManage: true }, 1);
+		component = result.component;
+		expect(Object.keys(result.buttons)).toEqual(['status']);
+	});
+
 	it('shows no menu when the app has nothing runnable', async () => {
 		const settings = { custom_actions: { deploy: own('deploy', { status: 'pending' }) } };
 		component = mount(CustomActionsDropdown, {

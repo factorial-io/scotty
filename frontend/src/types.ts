@@ -49,7 +49,11 @@ export interface AppSettings {
 	custom_actions?: Record<string, AppCustomAction>;
 }
 
-/** A custom action created for one app, with its review state. */
+/**
+ * A custom action created for one app, with its review state. Mirrors
+ * `CustomAction` and `ActionStatus` in scotty-core/src/settings/custom_action.rs,
+ * which are not exported by ts-rs; keep them in sync.
+ */
 export interface AppCustomAction {
 	name: string;
 	description?: string;
