@@ -68,7 +68,7 @@ uuid = { version = "1.10", default-features = false, features = ["v4", "serde"] 
 reqwest = { version = "0.13.0", default-features = false, features = ["json", "rustls", "http2", "charset", "stream", "form"] }
 thiserror = "2.0.0"
 clokwerk = { version = "0.4.0", default-features = false, features = ["async"] }
-walkdir = "2.5.0"
+walkdir = "3.0.0"
 ignore = "0.4"
 tar = "0.4"
 jiff = { version = "1", features = ["serde"] }
