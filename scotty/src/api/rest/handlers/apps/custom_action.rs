@@ -12,7 +12,10 @@ use crate::{
     api::{error::AppError, middleware::authorization::AuthorizationContext},
     app_state::SharedAppState,
     docker::run_app_custom_action::run_app_custom_action,
-    services::{authorization::decision::Target, AuthorizationService},
+    services::{
+        authorization::decision::{Decision, DenyReason, Target},
+        AuthorizationService,
+    },
 };
 use scotty_core::{
     authorization::Permission,
@@ -66,22 +69,28 @@ pub async fn run_custom_action_handler(
     // their approval status) in scopes they have no access to. The exact
     // permission the action requires is checked below.
     let user_id = AuthorizationService::get_user_id_for_authorization(&auth_context.user);
-    let may_run_actions = [Permission::ActionRead, Permission::ActionWrite]
-        .into_iter()
-        .any(|permission| {
-            state
-                .auth_service
-                .decide(&user_id, permission.into(), Target::App(&app_name))
-                .is_allowed()
-        });
-    if !may_run_actions {
+    let decide = |permission: Permission| {
+        state
+            .auth_service
+            .decide(&user_id, permission.into(), Target::App(&app_name))
+    };
+    if let (Decision::Deny(read), Decision::Deny(_)) = (
+        decide(Permission::ActionRead),
+        decide(Permission::ActionWrite),
+    ) {
         warn!(
             "Access denied: user {} has no action permission on app '{}'",
             auth_context.user.email, app_name
         );
-        return Err(AppError::ScopeAccessDenied(
-            "user lacks action_read or action_write permission".to_string(),
-        ));
+        // An unknown or out-of-scope app is refused for both permissions with
+        // the same reason; report it. Otherwise name both permissions.
+        let reason = match read {
+            DenyReason::NotFoundOrOutOfScope { .. } => read.to_string(),
+            DenyReason::LacksPermission(_) | DenyReason::LacksCreateFrom { .. } => {
+                "user lacks action_read or action_write permission".to_string()
+            }
+        };
+        return Err(AppError::ScopeAccessDenied(reason));
     }
 
     // Validate app exists and get the app
