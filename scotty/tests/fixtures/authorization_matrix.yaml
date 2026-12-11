@@ -73,6 +73,13 @@ rest:
   POST /api/v1/authenticated/admin/actions/{app_name}/{action_name}/approve: action_approve
   POST /api/v1/authenticated/admin/actions/{app_name}/{action_name}/reject: action_approve
   POST /api/v1/authenticated/admin/actions/{app_name}/{action_name}/revoke: action_approve
+  GET /api/v1/authenticated/admin/blueprints: [blueprint_manage, blueprint_approve]
+  GET /api/v1/authenticated/admin/blueprints/{name}: [blueprint_manage, blueprint_approve]
+  POST /api/v1/authenticated/admin/blueprints/{name}: blueprint_manage
+  DELETE /api/v1/authenticated/admin/blueprints/{name}: blueprint_manage
+  POST /api/v1/authenticated/admin/blueprints/{name}/approve: blueprint_approve
+  POST /api/v1/authenticated/admin/blueprints/{name}/reject: blueprint_approve
+  POST /api/v1/authenticated/admin/blueprints/{name}/revoke: blueprint_approve
 
   GET /api/v1/authenticated/admin/scopes: admin_read
   POST /api/v1/authenticated/admin/scopes: admin_write

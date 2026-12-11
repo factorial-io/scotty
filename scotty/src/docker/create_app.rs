@@ -83,17 +83,12 @@ async fn validate_app(
         }
     }
 
+    let blueprints = app_state.blueprints.snapshot();
     if let Some(app_blueprint) = &settings.app_blueprint {
-        if !app_state
-            .settings
-            .apps
-            .blueprints
-            .contains_key(app_blueprint)
-        {
+        // A revoked upload takes no new apps.
+        let Some(app_blueprint) = blueprints.get(app_blueprint).filter(|b| !b.revoked) else {
             return Err(AppError::AppBlueprintNotFound(app_blueprint.clone()).into());
-        }
-
-        let app_blueprint = &app_state.settings.apps.blueprints[app_blueprint];
+        };
 
         // Check if docker-compose services match required services
         let required_services = &app_blueprint.required_services;
@@ -134,6 +129,8 @@ pub struct CreateRequest<'a> {
     /// The app's operation lock, taken before the existing app was read.
     /// Taken here if not given.
     pub lock: Option<crate::app_state::AppLock>,
+    /// Held until the create task ends, so the blueprint is not deleted.
+    pub blueprint_claim: Option<crate::services::blueprints::BlueprintClaim>,
 }
 
 /// Asynchronously creates a new application by validating input files, preparing application data, and running the creation steps.
@@ -159,6 +156,7 @@ pub struct CreateRequest<'a> {
 ///     template: Default::default(),
 ///     requested_by: None,
 ///     lock: None,
+///     blueprint_claim: None,
 /// };
 /// let result = create_app(app_state, request).await;
 /// assert!(result.is_ok());
@@ -175,12 +173,14 @@ pub async fn create_app(
         template,
         requested_by,
         lock,
+        blueprint_claim,
     } = request;
     info!("Creating app: {}", app_name);
+    let blueprints = app_state.blueprints.snapshot();
     let blueprint = settings
         .app_blueprint
         .as_ref()
-        .and_then(|b| app_state.settings.apps.blueprints.get(b));
+        .and_then(|b| blueprints.get(b));
     let root_directory = app_state.settings.apps.root_folder.clone();
     let app_folder = slugify(app_name);
     let root_directory = format!("{root_directory}/{app_folder}");
@@ -248,7 +248,10 @@ pub async fn create_app(
             ..TaskAccess::default()
         },
         Some(notification),
-        move |ctx| async move { create_steps(&ctx, &settings, &files).await },
+        move |ctx| async move {
+            let _claim = blueprint_claim;
+            create_steps(&ctx, &settings, &files).await
+        },
     )
     .await
 }

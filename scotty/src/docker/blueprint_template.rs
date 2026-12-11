@@ -309,7 +309,7 @@ fn generate(kind: &str) -> Result<String, AppError> {
     })
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     bytes
         .iter()
@@ -712,6 +712,7 @@ mod tests {
             template: Some(atelier()),
             templated: true,
             blocked_paths: vec![],
+            revoked: false,
         };
         let (first, _) = apply(
             Some(&bp),

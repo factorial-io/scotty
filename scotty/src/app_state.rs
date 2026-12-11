@@ -80,6 +80,8 @@ pub struct AppState {
     pub mcp_server: Option<oauth::server::McpServer>,
     /// The operation running on each app.
     pub app_locks: AppLocks,
+    /// Built-in and uploaded blueprints; read through [`BlueprintRegistry::snapshot`].
+    pub blueprints: Arc<crate::services::blueprints::BlueprintRegistry>,
 }
 
 /// At most one operation that changes an app at a time, keyed by the app's
@@ -307,6 +309,9 @@ impl AppState {
         let messenger = WebSocketMessenger::new(clients.clone());
 
         let state = Arc::new(AppState {
+            blueprints: Arc::new(
+                crate::services::blueprints::BlueprintRegistry::from_settings(&settings.apps),
+            ),
             settings,
             stop_flag: stop_flag.clone(),
             apps: SharedAppList::new(),
@@ -337,6 +342,9 @@ impl AppState {
         let auth_service = Arc::new(AuthorizationService::create_fallback_service(None).await);
 
         Ok(Arc::new(AppState {
+            blueprints: Arc::new(
+                crate::services::blueprints::BlueprintRegistry::from_settings(&settings.apps),
+            ),
             settings: settings.clone(),
             stop_flag: stop_flag::StopFlag::new(),
             apps: SharedAppList::new(),

@@ -81,6 +81,15 @@ use crate::api::rest::handlers::admin::assignments::{
     __path_create_assignment_handler, __path_list_assignments_handler,
     __path_remove_assignment_handler,
 };
+use crate::api::rest::handlers::admin::blueprints::{
+    __path_approve_blueprint_handler, __path_delete_blueprint_handler,
+    __path_get_uploaded_blueprint_handler, __path_list_uploaded_blueprints_handler,
+    __path_reject_blueprint_handler, __path_revoke_blueprint_handler,
+    __path_upload_blueprint_handler, approve_blueprint_handler, delete_blueprint_handler,
+    get_uploaded_blueprint_handler, list_uploaded_blueprints_handler, reject_blueprint_handler,
+    revoke_blueprint_handler, upload_blueprint_handler, BlueprintReviewRequest,
+    UploadBlueprintRequest, UploadedBlueprintDetails, UploadedBlueprintInfo, UploadedBlueprintList,
+};
 use crate::api::rest::handlers::admin::custom_actions::{
     __path_approve_action_handler, __path_get_action_details_handler,
     __path_list_pending_actions_handler, __path_reject_action_handler,
@@ -109,6 +118,7 @@ use crate::api::rest::handlers::tasks::TaskList;
 use crate::api::websocket::client::ws_handler;
 use crate::app_state::SharedAppState;
 use crate::docker::loadbalancer::ROBOTS_TXT;
+use crate::services::blueprint_store::{BlueprintMeta, BlueprintVersion, UploadStatus};
 use scotty_core::tasks::task_details::TaskDetails;
 
 use super::basic_auth::auth;
@@ -217,6 +227,14 @@ use scotty_core::admin::{
         approve_action_handler,
         reject_action_handler,
         revoke_action_handler,
+        // Admin blueprint upload endpoints
+        upload_blueprint_handler,
+        list_uploaded_blueprints_handler,
+        get_uploaded_blueprint_handler,
+        approve_blueprint_handler,
+        reject_blueprint_handler,
+        revoke_blueprint_handler,
+        delete_blueprint_handler,
         download_files_handler,
         upload_files_handler,
     ),
@@ -239,7 +257,10 @@ use scotty_core::admin::{
             TestPermissionRequest, TestPermissionResponse, UserPermissionsResponse, AvailablePermissionsResponse,
             // Custom action schemas
             CustomAction, ActionStatus, CreateCustomActionRequest, CustomActionList, ReviewActionRequest,
-            PendingActionInfo, PendingActionsResponse
+            PendingActionInfo, PendingActionsResponse,
+            // Blueprint upload schemas
+            UploadBlueprintRequest, UploadedBlueprintInfo, UploadedBlueprintList,
+            UploadedBlueprintDetails, BlueprintMeta, BlueprintVersion, UploadStatus, BlueprintReviewRequest
         )
     ),
     tags(
@@ -557,6 +578,51 @@ impl ApiRoutes {
                 post(revoke_action_handler).layer(middleware::from_fn_with_state(
                     state.clone(),
                     require_permission(Permission::ActionApprove),
+                )),
+            )
+            // Blueprint uploads. Listing and reading need blueprint_manage or
+            // blueprint_approve, checked in the handlers.
+            .route(
+                "/api/v1/authenticated/admin/blueprints",
+                get(list_uploaded_blueprints_handler),
+            )
+            .route(
+                "/api/v1/authenticated/admin/blueprints/{name}",
+                get(get_uploaded_blueprint_handler),
+            )
+            // Same path, other methods: axum merges them. Kept separate so the
+            // permission layer wraps only POST and DELETE.
+            .route(
+                "/api/v1/authenticated/admin/blueprints/{name}",
+                post(upload_blueprint_handler)
+                    .delete(delete_blueprint_handler)
+                    .layer(DefaultBodyLimit::max(
+                        state.settings.api.create_app_max_size,
+                    ))
+                    .layer(middleware::from_fn_with_state(
+                        state.clone(),
+                        require_permission(Permission::BlueprintManage),
+                    )),
+            )
+            .route(
+                "/api/v1/authenticated/admin/blueprints/{name}/approve",
+                post(approve_blueprint_handler).layer(middleware::from_fn_with_state(
+                    state.clone(),
+                    require_permission(Permission::BlueprintApprove),
+                )),
+            )
+            .route(
+                "/api/v1/authenticated/admin/blueprints/{name}/reject",
+                post(reject_blueprint_handler).layer(middleware::from_fn_with_state(
+                    state.clone(),
+                    require_permission(Permission::BlueprintApprove),
+                )),
+            )
+            .route(
+                "/api/v1/authenticated/admin/blueprints/{name}/revoke",
+                post(revoke_blueprint_handler).layer(middleware::from_fn_with_state(
+                    state.clone(),
+                    require_permission(Permission::BlueprintApprove),
                 )),
             )
             // Apply authorization middleware to all authenticated routes

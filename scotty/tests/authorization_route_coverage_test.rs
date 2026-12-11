@@ -83,6 +83,13 @@ const ROUTES: &[(&str, Gate)] = &[
     ("POST /api/v1/authenticated/admin/actions/{app_name}/{action_name}/approve", Middleware("action_approve")),
     ("POST /api/v1/authenticated/admin/actions/{app_name}/{action_name}/reject", Middleware("action_approve")),
     ("POST /api/v1/authenticated/admin/actions/{app_name}/{action_name}/revoke", Middleware("action_approve")),
+    ("GET /api/v1/authenticated/admin/blueprints", Handler("blueprint_manage|blueprint_approve")),
+    ("GET /api/v1/authenticated/admin/blueprints/{name}", Handler("blueprint_manage|blueprint_approve")),
+    ("POST /api/v1/authenticated/admin/blueprints/{name}", Middleware("blueprint_manage")),
+    ("DELETE /api/v1/authenticated/admin/blueprints/{name}", Middleware("blueprint_manage")),
+    ("POST /api/v1/authenticated/admin/blueprints/{name}/approve", Middleware("blueprint_approve")),
+    ("POST /api/v1/authenticated/admin/blueprints/{name}/reject", Middleware("blueprint_approve")),
+    ("POST /api/v1/authenticated/admin/blueprints/{name}/revoke", Middleware("blueprint_approve")),
     ("GET /api/v1/authenticated/admin/scopes", Middleware("admin_read")),
     ("POST /api/v1/authenticated/admin/scopes", Middleware("admin_write")),
     ("GET /api/v1/authenticated/admin/roles", Middleware("admin_read")),
@@ -102,9 +109,9 @@ const ROUTES: &[(&str, Gate)] = &[
 
 /// `require_permission(` calls in router.rs. Three of them guard two methods
 /// each (custom-actions, custom-actions/{action_name}, admin/assignments),
-/// hence 28 middleware operations.
-const REQUIRE_PERMISSION_CALLS: usize = 25;
-const MIDDLEWARE_OPERATIONS: usize = 28;
+/// hence 33 middleware operations.
+const REQUIRE_PERMISSION_CALLS: usize = 29;
+const MIDDLEWARE_OPERATIONS: usize = 33;
 
 /// A policy with one role per permission, each held in [`SCOPE`] by
 /// `holder-<permission>@example.com`, and no `*` entry.
@@ -168,6 +175,7 @@ fn concrete_path(template: &str) -> String {
         .replace("{uuid}", "00000000-0000-0000-0000-000000000000")
         .replace("{id}", "00000000-0000-0000-0000-000000000000")
         .replace("{user_code}", "BBBB-CCCC")
+        .replace("{name}", "route-blueprint")
 }
 
 /// Bodies for handlers that check after parsing the body; valid enough to

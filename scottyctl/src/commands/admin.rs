@@ -5,15 +5,21 @@ use tabled::{builder::Builder, settings::Style};
 
 use crate::{
     api::{delete, get, post, with_busy_wait},
-    cli::{AdminActionGetCommand, AdminActionReviewCommand},
+    cli::{
+        AdminActionGetCommand, AdminActionReviewCommand, AdminBlueprintDeleteCommand,
+        AdminBlueprintGetCommand, AdminBlueprintReviewCommand, AdminBlueprintUploadCommand,
+    },
     context::AppContext,
-    utils::ui::Ui,
+    utils::{files::collect_files, ui::Ui},
 };
+use base64::{prelude::BASE64_STANDARD, Engine};
+use flate2::{write::GzEncoder, Compression};
 use scotty_core::admin::{
     CreateAssignmentRequest, CreateRoleRequest, CreateScopeRequest, GetUserPermissionsRequest,
     RemoveAssignmentRequest, SuccessResponse, TestPermissionRequest,
 };
 use scotty_core::settings::custom_action::CustomAction;
+use std::io::Write;
 
 /// Helper function to handle success responses from admin API calls
 fn handle_success_response(
@@ -607,6 +613,234 @@ pub async fn revoke_action(
     )
 }
 
+// Blueprint Upload Admin Management
+
+/// Success line for an object response carrying `name` and `status`.
+fn blueprint_status_line(verb: &str, result: &serde_json::Value, fallback_name: &str) -> String {
+    format!(
+        "Blueprint {} {verb}, status: {}",
+        result["name"].as_str().unwrap_or(fallback_name),
+        result["status"].as_str().unwrap_or("unknown")
+    ) + if result["pending"].is_object() && result["status"] != "pending" {
+        ", a new version waits for review"
+    } else {
+        ""
+    }
+}
+
+/// Read `dir` into the upload body: gzip-compressed files, names relative to `dir`.
+fn blueprint_upload_body(dir: &str) -> anyhow::Result<serde_json::Value> {
+    let files = collect_files(std::path::Path::new(dir))?
+        .files
+        .into_iter()
+        .map(|f| -> anyhow::Result<serde_json::Value> {
+            let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+            encoder
+                .write_all(&f.content)
+                .with_context(|| format!("Failed to compress file: {}", f.name))?;
+            let compressed = encoder.finish()?;
+            Ok(json!({
+                "name": f.name.trim_start_matches("./"),
+                "content": BASE64_STANDARD.encode(compressed),
+                "compressed": true,
+            }))
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    Ok(json!({ "files": { "files": files } }))
+}
+
+/// Upload a blueprint from a local directory
+pub async fn upload_blueprint(
+    context: &AppContext,
+    cmd: &AdminBlueprintUploadCommand,
+) -> anyhow::Result<()> {
+    let ui = context.ui();
+    ui.new_status_line(format!(
+        "Uploading blueprint '{}' from {} ...",
+        cmd.name.bright_blue(),
+        cmd.dir
+    ));
+    let body = blueprint_upload_body(&cmd.dir)?;
+    let result = post(
+        context.server(),
+        &format!("admin/blueprints/{}", cmd.name),
+        body,
+    )
+    .await?;
+    ui.success(blueprint_status_line("uploaded", &result, &cmd.name));
+    Ok(())
+}
+
+fn join_names(value: &serde_json::Value) -> String {
+    value
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .unwrap_or_default()
+}
+
+/// One table row per blueprint: name, status, pending, uploaded by, reviewed by, used by.
+fn blueprint_row(b: &serde_json::Value) -> Vec<String> {
+    let s = |v: &serde_json::Value| v.as_str().unwrap_or("").to_string();
+    let uploaded_by = if b["pending"].is_object() {
+        s(&b["pending"]["uploaded_by"])
+    } else {
+        s(&b["approved"]["uploaded_by"])
+    };
+    vec![
+        s(&b["name"]),
+        s(&b["status"]),
+        if b["pending"].is_object() {
+            "yes"
+        } else {
+            "no"
+        }
+        .to_string(),
+        uploaded_by,
+        s(&b["approved"]["reviewed_by"]),
+        join_names(&b["used_by"]),
+    ]
+}
+
+/// List uploaded blueprints
+pub async fn list_admin_blueprints(context: &AppContext) -> anyhow::Result<()> {
+    let ui = context.ui();
+    ui.new_status_line(format!(
+        "Getting list of uploaded blueprints from {} ...",
+        context.server().server
+    ));
+    ui.run(async || {
+        let result = get(context.server(), "admin/blueprints").await?;
+        let blueprints = result["blueprints"]
+            .as_array()
+            .context("Failed to parse blueprint list")?;
+        if blueprints.is_empty() {
+            return Ok("No uploaded blueprints found.".to_string());
+        }
+        let mut builder = Builder::default();
+        builder.push_record(vec![
+            "Name",
+            "Status",
+            "Pending",
+            "Uploaded By",
+            "Reviewed By",
+            "Used By",
+        ]);
+        for b in blueprints {
+            builder.push_record(blueprint_row(b));
+        }
+        let mut table = builder.build();
+        table.with(Style::rounded());
+        ui.success("Blueprints retrieved successfully!");
+        Ok(table.to_string())
+    })
+    .await
+}
+
+/// Format the file names of one version, optionally with the content of every
+/// file: a reviewer approves all of them.
+fn format_blueprint_files(label: &str, files: &serde_json::Value, show: bool) -> String {
+    let Some(files) = files.as_array() else {
+        return String::new();
+    };
+    let mut out = format!("\n{label} files:\n");
+    for f in files {
+        let name = f["name"].as_str().unwrap_or("");
+        out += &format!("  {name}\n");
+    }
+    if show {
+        for f in files {
+            let name = f["name"].as_str().unwrap_or("");
+            let content = match BASE64_STANDARD.decode(f["content"].as_str().unwrap_or("")) {
+                Ok(bytes) => String::from_utf8(bytes)
+                    .unwrap_or_else(|e| format!("<binary, {} bytes>", e.as_bytes().len())),
+                Err(e) => format!("<invalid base64: {e}>"),
+            };
+            out += &format!("\n--- {label}: {name} ---\n{content}\n");
+        }
+    }
+    out
+}
+
+/// Show one uploaded blueprint
+pub async fn get_admin_blueprint(
+    context: &AppContext,
+    cmd: &AdminBlueprintGetCommand,
+) -> anyhow::Result<()> {
+    let ui = context.ui();
+    ui.new_status_line(format!(
+        "Getting blueprint '{}' ...",
+        cmd.name.bright_blue()
+    ));
+    ui.run(async || {
+        let b = get(context.server(), &format!("admin/blueprints/{}", cmd.name)).await?;
+        let row = blueprint_row(&b);
+        let mut output = format!("Blueprint '{}':\n\n", cmd.name.bright_blue());
+        for (label, value) in [
+            ("Status:      ", &row[1]),
+            ("Pending:     ", &row[2]),
+            ("Uploaded By: ", &row[3]),
+            ("Reviewed By: ", &row[4]),
+            ("Used By:     ", &row[5]),
+        ] {
+            output += &format!("  {label}{value}\n");
+        }
+        if let Some(digest) = b["pending"]["digest"].as_str() {
+            output += &format!("  Version:     {digest} (pass to approve/reject --version)\n");
+        }
+        output += &format_blueprint_files("Approved", &b["approved_files"], cmd.show_files);
+        output += &format_blueprint_files("Pending", &b["pending_files"], cmd.show_files);
+        ui.success("Blueprint retrieved successfully!");
+        Ok(output)
+    })
+    .await
+}
+
+/// Approve, reject or revoke a blueprint (`op`: "approve" | "reject" | "revoke")
+pub async fn review_blueprint(
+    context: &AppContext,
+    cmd: &AdminBlueprintReviewCommand,
+    op: &str,
+) -> anyhow::Result<()> {
+    let ui = context.ui();
+    ui.new_status_line(format!(
+        "Reviewing blueprint '{}' ...",
+        cmd.name.bright_blue()
+    ));
+    let result = post(
+        context.server(),
+        &format!("admin/blueprints/{}/{op}", cmd.name),
+        json!({ "comment": cmd.comment, "version": cmd.version }),
+    )
+    .await?;
+    ui.success(blueprint_status_line("reviewed", &result, &cmd.name));
+    Ok(())
+}
+
+/// Delete an uploaded blueprint. A 409 means "in use" and is reported as-is, never retried.
+pub async fn delete_blueprint(
+    context: &AppContext,
+    cmd: &AdminBlueprintDeleteCommand,
+) -> anyhow::Result<()> {
+    let ui = context.ui();
+    ui.new_status_line(format!(
+        "Deleting blueprint '{}' ...",
+        cmd.name.bright_blue()
+    ));
+    delete(
+        context.server(),
+        &format!("admin/blueprints/{}", cmd.name),
+        None,
+    )
+    .await?;
+    ui.success(format!("Blueprint {} deleted.", cmd.name));
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -724,5 +958,129 @@ mod tests {
             msg.contains("action is in 'approved' state"),
             "server message not surfaced: {msg}"
         );
+    }
+
+    fn blueprint_context(server: &MockServer) -> AppContext {
+        AppContext::new(ServerSettings {
+            server: server.uri(),
+            access_token: Some("t".into()),
+            no_wait: false,
+        })
+    }
+
+    #[tokio::test]
+    async fn blueprint_upload_sends_compressed_relative_files() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::write(dir.path().join("blueprint.yaml"), "name: x").unwrap();
+        std::fs::write(dir.path().join("docker-compose.yml"), "services: {}").unwrap();
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/v1/authenticated/admin/blueprints/hugo-site"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"name": "hugo-site", "status": "pending"})),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let cmd = AdminBlueprintUploadCommand {
+            name: "hugo-site".into(),
+            dir: dir.path().to_str().unwrap().into(),
+        };
+        upload_blueprint(&blueprint_context(&server), &cmd)
+            .await
+            .unwrap();
+        let req = &server.received_requests().await.unwrap()[0];
+        let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+        let files = body["files"]["files"].as_array().unwrap();
+        assert_eq!(files.len(), 2);
+        assert!(files.iter().all(|f| f["compressed"] == true));
+        assert!(files.iter().any(|f| f["name"] == "blueprint.yaml"));
+    }
+
+    #[tokio::test]
+    async fn blueprint_review_posts_comment_and_reports_status() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(
+                "/api/v1/authenticated/admin/blueprints/hugo-site/approve",
+            ))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"name": "hugo-site", "status": "approved"})),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let cmd = AdminBlueprintReviewCommand {
+            name: "hugo-site".into(),
+            comment: Some("ok".into()),
+            version: Some("abc".into()),
+        };
+        review_blueprint(&blueprint_context(&server), &cmd, "approve")
+            .await
+            .unwrap();
+        let body: serde_json::Value =
+            serde_json::from_slice(&server.received_requests().await.unwrap()[0].body).unwrap();
+        assert_eq!(body["comment"], "ok");
+        assert_eq!(body["version"], "abc");
+    }
+
+    #[tokio::test]
+    async fn blueprint_list_and_get_succeed() {
+        let b = serde_json::json!({
+            "name": "hugo-site", "status": "approved",
+            "approved": {"uploaded_by": "a@x", "reviewed_by": "r@x"},
+            "used_by": ["one", "two"],
+            "approved_files": [{"name": "blueprint.yaml", "content": "bmFtZTogeA=="}]
+        });
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/v1/authenticated/admin/blueprints"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"blueprints": [b.clone()]})),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api/v1/authenticated/admin/blueprints/hugo-site"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(b.clone()))
+            .mount(&server)
+            .await;
+        let ctx = blueprint_context(&server);
+        list_admin_blueprints(&ctx).await.unwrap();
+        let cmd = AdminBlueprintGetCommand {
+            name: "hugo-site".into(),
+            show_files: true,
+        };
+        get_admin_blueprint(&ctx, &cmd).await.unwrap();
+        assert_eq!(
+            blueprint_row(&b),
+            vec!["hugo-site", "approved", "no", "a@x", "r@x", "one, two"]
+        );
+        let out = format_blueprint_files("Approved", &b["approved_files"], true);
+        assert!(out.contains("name: x"), "{out}");
+    }
+
+    #[tokio::test]
+    async fn blueprint_delete_409_prints_server_error_without_retry() {
+        let server = MockServer::start().await;
+        Mock::given(method("DELETE"))
+            .and(path("/api/v1/authenticated/admin/blueprints/hugo-site"))
+            .respond_with(ResponseTemplate::new(409).set_body_json(
+                serde_json::json!({"error": true, "message": "Blueprint 'hugo-site' is in use by 2 apps"}),
+            ))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let cmd = AdminBlueprintDeleteCommand {
+            name: "hugo-site".into(),
+        };
+        let err = delete_blueprint(&blueprint_context(&server), &cmd)
+            .await
+            .unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("409") && msg.contains("in use"), "{msg}");
     }
 }

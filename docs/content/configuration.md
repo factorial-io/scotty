@@ -945,6 +945,60 @@ Destroying an app, including a TTL destroy, removes its volumes. Create apps
 that keep data (e.g. `atelier`) with `--ttl forever` and without
 `--destroy-on-ttl`.
 
+### Uploaded blueprints
+
+Admins can add templated blueprints at runtime, without a new image or a
+restart. An upload has the same layout as a templated blueprint directory
+(`blueprint.yaml`, `docker-compose.yml` and other files) and is sent as a file
+list, like an app create.
+
+An uploaded blueprint ships its own compose file, so whoever can get one
+approved can run anything on the Docker host. Three gates guard it:
+
+1. **Permissions.** Uploading, re-uploading and deleting need
+   `blueprint_manage`; approving, rejecting and revoking need
+   `blueprint_approve`. Both are global permissions. Grant them to as few
+   people as possible.
+2. **Review.** A new upload is `pending` and cannot be used until someone
+   with `blueprint_approve` approves it. Nobody can review their own upload.
+   A re-upload needs approval again when any file changes; only the `name`
+   and `description` in `blueprint.yaml` take effect at once. While a
+   re-upload waits, the last approved version stays live. Approve and reject
+   name the pending version (its digest, shown by `admin:blueprints:get`), so
+   a version replaced after the reviewer read it is refused with `409`.
+   The check compares user identities: someone who holds both permissions
+   under two identities (an OAuth login and a bearer token) could approve
+   their own upload. Give the two permissions to different people.
+3. **Upload checks.** An upload is refused before review unless it has
+   exactly one compose file (no second compose file, no override, no `.env`),
+   passes the checks app create applies to a compose file (no `ports`, every
+   public service exists), has valid `blocked_paths`, and avoids the compose
+   deny list: `privileged`; `host` or `container:` modes for `network_mode`,
+   `pid`, `ipc`, `userns_mode`, `cgroup` and `uts`; `volumes_from` another
+   container; `cap_add`; `devices`; `security_opt` with `unconfined` or
+   `label:disable`; bind mounts, `build` contexts, `env_file`s and
+   `secrets`/`configs` files outside the app directory; the Docker socket;
+   volumes with bind or host-device `driver_opts`; `$` variables in any of
+   these; `include`; and `extends` from another file. The list only blocks
+   what it names: review is still needed.
+
+Uploads cannot use a built-in blueprint's name. Revoking a blueprint stops new
+apps from using it; existing apps keep their hooks and custom actions. A
+blueprint cannot be deleted while any app, running or stopped, uses it.
+
+Uploads are stored under `apps.blueprint_upload_dir` (default
+`data/blueprints`), each in `<name>/` with `approved/`, `pending/` and
+`meta.yaml`. Put that directory on a persistent volume so uploads survive
+restarts and image upgrades. At startup, an uploaded blueprint that fails its
+checks is skipped and logged.
+
+```yaml
+apps:
+  blueprint_upload_dir: "/data/blueprints"
+```
+
+See [the CLI documentation](cli.html#uploaded-blueprints) for the commands.
+
 ### 1Password settings
 
 Scotty can integrate with 1Password connect and resolve secrets from

@@ -609,11 +609,10 @@ pub(super) fn create_request(
     user_id: &str,
     input: CreateAppInput,
 ) -> Result<CreateAppRequest, String> {
-    let blueprint = state
-        .settings
-        .apps
-        .blueprints
+    let blueprints = state.blueprints.snapshot();
+    let blueprint = blueprints
         .get(&input.blueprint)
+        .filter(|b| !b.revoked)
         .ok_or_else(|| format!("Unknown blueprint {}; see list_blueprints", input.blueprint))?;
     if blueprint.template.is_none() {
         return Err(format!(

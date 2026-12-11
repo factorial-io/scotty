@@ -135,6 +135,25 @@ async fn main() -> anyhow::Result<()> {
         Commands::AdminActionsRevoke(cmd) => {
             commands::admin::revoke_action(&app_context, cmd).await
         }
+        Commands::AdminBlueprintsUpload(cmd) => {
+            commands::admin::upload_blueprint(&app_context, cmd).await
+        }
+        Commands::AdminBlueprintsList => commands::admin::list_admin_blueprints(&app_context).await,
+        Commands::AdminBlueprintsGet(cmd) => {
+            commands::admin::get_admin_blueprint(&app_context, cmd).await
+        }
+        Commands::AdminBlueprintsApprove(cmd) => {
+            commands::admin::review_blueprint(&app_context, cmd, "approve").await
+        }
+        Commands::AdminBlueprintsReject(cmd) => {
+            commands::admin::review_blueprint(&app_context, cmd, "reject").await
+        }
+        Commands::AdminBlueprintsRevoke(cmd) => {
+            commands::admin::review_blueprint(&app_context, cmd, "revoke").await
+        }
+        Commands::AdminBlueprintsDelete(cmd) => {
+            commands::admin::delete_blueprint(&app_context, cmd).await
+        }
         Commands::Test => commands::test::run_tests(&app_context).await,
     };
 

@@ -242,6 +242,7 @@ mod tests {
             }),
             templated: true,
             blocked_paths: vec![],
+            revoked: false,
         };
         let mut apps = Apps {
             domain_suffix: "global.test".into(),

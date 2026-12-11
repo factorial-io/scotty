@@ -19,6 +19,7 @@ clap = ["dep:clap"]
 [dependencies]
 # Import shared types from scotty-types
 scotty-types = { path = "../scotty-types" }
+arc-swap.workspace = true
 
 async-trait.workspace = true
 anyhow.workspace = true

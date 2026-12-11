@@ -64,10 +64,8 @@ fn validate_blueprint_action(
         ))
     })?;
 
-    let blueprint = state
-        .settings
-        .apps
-        .blueprints
+    let blueprints = state.blueprints.snapshot();
+    let blueprint = blueprints
         .get(blueprint_name)
         .ok_or_else(|| AppError::AppBlueprintNotFound(blueprint_name.clone()))?;
 

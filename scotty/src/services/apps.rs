@@ -122,9 +122,8 @@ pub async fn create(
         .as_deref()
         .filter(|bp| {
             state
-                .settings
-                .apps
                 .blueprints
+                .snapshot()
                 .get(*bp)
                 .is_some_and(|b| b.template.is_some())
         })
@@ -227,58 +226,7 @@ pub async fn create(
         return Err(AppError::CantCreateAppWithScottyYmlFile);
     }
 
-    let max_decompressed_size = state.settings.api.create_app_max_size;
-
-    let files: Result<Vec<File>, AppError> = payload
-        .files
-        .files
-        .iter()
-        .map(|f| {
-            // Content arrives base64-encoded; legacy clients wrapped it twice
-            // (see `FileContent`), which `decode` unwraps.
-            let decoded = f.content.decode().map_err(|e| {
-                error!("Failed to decode base64 content for {}: {}", f.name, e);
-                AppError::FileContentDecodingError
-            })?;
-
-            // Then decompress if needed
-            let content = if f.compressed {
-                let decoder = GzDecoder::new(&decoded[..]);
-                let mut decompressed = Vec::new();
-
-                // Try to read max_size + 1 bytes to detect if file exceeds limit
-                let mut limited_reader = decoder.take((max_decompressed_size + 1) as u64);
-                let bytes_read = limited_reader.read_to_end(&mut decompressed).map_err(|e| {
-                    error!("Failed to decompress content for {}: {}", f.name, e);
-                    AppError::FileCompressionCorrupted(f.name.clone(), e.to_string())
-                })?;
-
-                // If we read more than the limit, the file is too large
-                if bytes_read > max_decompressed_size {
-                    error!(
-                        "File {} exceeds maximum decompressed size of {} bytes (actual: {} bytes)",
-                        f.name, max_decompressed_size, bytes_read
-                    );
-                    return Err(AppError::FileDecompressedSizeExceeded(
-                        f.name.clone(),
-                        max_decompressed_size,
-                    ));
-                }
-
-                decompressed
-            } else {
-                decoded.into_owned()
-            };
-
-            Ok(File {
-                name: f.name.clone(),
-                content: content.into(),
-                compressed: false, // After decompression, content is uncompressed
-            })
-        })
-        .collect();
-
-    let files = files?;
+    let files = decode_files(&payload.files, state.settings.api.create_app_max_size)?;
 
     let file_list = FileList { files };
 
@@ -288,7 +236,14 @@ pub async fn create(
     let settings = settings.merge_with_global_settings(&state.settings.apps, &payload.app_name);
 
     // Apply blueprint settings, if any.
-    let settings = settings.apply_blueprint(&state.settings.apps.blueprints)?;
+    // Unknown and revoked blueprints are the caller's mistake, not a 500.
+    // The claim keeps the blueprint from being deleted until the app's
+    // settings are on disk.
+    let blueprint_claim = match &settings.app_blueprint {
+        Some(name) => Some(state.blueprints.claim(name).await?),
+        None => None,
+    };
+    let settings = settings.apply_blueprint(&state.blueprints.snapshot())?;
 
     // Apply custom domains, if any.
     let settings = settings.apply_custom_domains(&payload.custom_domains)?;
@@ -320,6 +275,7 @@ pub async fn create(
         },
         requested_by: Some(user_id.to_string()),
         lock: Some(lock),
+        blueprint_claim,
     };
     create_app(state.clone(), request).await.map_err(|e| {
         error!("App create failed with: {:?}", e);
@@ -475,10 +431,10 @@ pub fn blueprints(
     target: Target<'_>,
 ) -> HashMap<String, AppBlueprint> {
     state
-        .settings
-        .apps
         .blueprints
+        .snapshot()
         .iter()
+        .filter(|(_, blueprint)| !blueprint.revoked)
         .filter(|(name, blueprint)| {
             // Same rule as `create`: `create:<name>` only covers templated
             // blueprints.
@@ -499,14 +455,12 @@ pub fn create_scopes(
     user_id: &str,
     blueprint: Option<&str>,
 ) -> Vec<String> {
+    let blueprints = state.blueprints.snapshot();
     let templated: Vec<&str> = match blueprint {
         Some(bp) => vec![bp],
-        None => state
-            .settings
-            .apps
-            .blueprints
+        None => blueprints
             .iter()
-            .filter(|(_, b)| b.template.is_some())
+            .filter(|(_, b)| b.template.is_some() && !b.revoked)
             .map(|(name, _)| name.as_str())
             .collect(),
     };
@@ -545,6 +499,58 @@ fn for_listing(blueprint: &AppBlueprint) -> AppBlueprint {
         }
     }
     blueprint
+}
+
+/// Decode base64 (and gunzip, capped at `max_decompressed_size`) every file of
+/// an upload.
+pub fn decode_files(files: &FileList, max_decompressed_size: usize) -> Result<Vec<File>, AppError> {
+    files
+        .files
+        .iter()
+        .map(|f| {
+            // Content arrives base64-encoded; legacy clients wrapped it twice
+            // (see `FileContent`), which `decode` unwraps.
+            let decoded = f.content.decode().map_err(|e| {
+                error!("Failed to decode base64 content for {}: {}", f.name, e);
+                AppError::FileContentDecodingError
+            })?;
+
+            // Then decompress if needed
+            let content = if f.compressed {
+                let decoder = GzDecoder::new(&decoded[..]);
+                let mut decompressed = Vec::new();
+
+                // Try to read max_size + 1 bytes to detect if file exceeds limit
+                let mut limited_reader = decoder.take((max_decompressed_size + 1) as u64);
+                let bytes_read = limited_reader.read_to_end(&mut decompressed).map_err(|e| {
+                    error!("Failed to decompress content for {}: {}", f.name, e);
+                    AppError::FileCompressionCorrupted(f.name.clone(), e.to_string())
+                })?;
+
+                // If we read more than the limit, the file is too large
+                if bytes_read > max_decompressed_size {
+                    error!(
+                        "File {} exceeds maximum decompressed size of {} bytes (actual: {} bytes)",
+                        f.name, max_decompressed_size, bytes_read
+                    );
+                    return Err(AppError::FileDecompressedSizeExceeded(
+                        f.name.clone(),
+                        max_decompressed_size,
+                    ));
+                }
+
+                decompressed
+            } else {
+                decoded.into_owned()
+            };
+
+            Ok(File {
+                name: f.name.clone(),
+                content: content.into(),
+                compressed: false, // After decompression, content is uncompressed
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]

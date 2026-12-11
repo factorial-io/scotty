@@ -195,6 +195,28 @@ pub enum Commands {
     #[command(name = "admin:actions:revoke")]
     AdminActionsRevoke(AdminActionReviewCommand),
 
+    /// Upload a blueprint (blueprint.yaml + compose file) from a local directory
+    #[command(name = "admin:blueprints:upload")]
+    AdminBlueprintsUpload(AdminBlueprintUploadCommand),
+    /// List uploaded blueprints with their review status
+    #[command(name = "admin:blueprints:list")]
+    AdminBlueprintsList,
+    /// Show an uploaded blueprint
+    #[command(name = "admin:blueprints:get")]
+    AdminBlueprintsGet(AdminBlueprintGetCommand),
+    /// Approve a pending blueprint
+    #[command(name = "admin:blueprints:approve")]
+    AdminBlueprintsApprove(AdminBlueprintReviewCommand),
+    /// Reject a pending blueprint
+    #[command(name = "admin:blueprints:reject")]
+    AdminBlueprintsReject(AdminBlueprintReviewCommand),
+    /// Revoke an approved blueprint
+    #[command(name = "admin:blueprints:revoke")]
+    AdminBlueprintsRevoke(AdminBlueprintReviewCommand),
+    /// Delete an uploaded blueprint
+    #[command(name = "admin:blueprints:delete")]
+    AdminBlueprintsDelete(AdminBlueprintDeleteCommand),
+
     #[command(name = "test")]
     Test,
 }
@@ -303,6 +325,46 @@ pub struct AdminActionGetCommand {
 
     /// Name of the custom action
     pub action_name: String,
+}
+
+#[derive(Debug, Parser)]
+pub struct AdminBlueprintUploadCommand {
+    /// Name of the blueprint
+    pub name: String,
+
+    /// Directory containing blueprint.yaml and the compose file
+    pub dir: String,
+}
+
+#[derive(Debug, Parser)]
+pub struct AdminBlueprintGetCommand {
+    /// Name of the blueprint
+    pub name: String,
+
+    /// Print the content of blueprint.yaml and the compose file
+    #[arg(long)]
+    pub show_files: bool,
+}
+
+#[derive(Debug, Parser)]
+pub struct AdminBlueprintReviewCommand {
+    /// Name of the blueprint
+    pub name: String,
+
+    /// Optional comment for the review
+    #[arg(long)]
+    pub comment: Option<String>,
+
+    /// The pending version you reviewed, as `admin:blueprints:get` shows it.
+    /// Required for approve and reject; a newer upload is refused.
+    #[arg(long)]
+    pub version: Option<String>,
+}
+
+#[derive(Debug, Parser)]
+pub struct AdminBlueprintDeleteCommand {
+    /// Name of the blueprint
+    pub name: String,
 }
 
 #[derive(Debug, Parser)]
