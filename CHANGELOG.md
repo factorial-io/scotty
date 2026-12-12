@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.9.0](https://github.com/factorial-io/scotty/compare/v0.8.0...v0.9.0) (2026-12-12)
+
+
+### Features
+
+* upload blueprints with review and compose deny list ([#1060](https://github.com/factorial-io/scotty/issues/1060)) ([82a3683](https://github.com/factorial-io/scotty/commit/82a3683598d5e9045c094f5e93fd998ff299583f))
+
+
+### Bug Fixes
+
+* **deps:** update rust crate walkdir to v3 ([#1059](https://github.com/factorial-io/scotty/issues/1059)) ([ec618dc](https://github.com/factorial-io/scotty/commit/ec618dc73db8b246b91d241d2589916308244bec))
+
 ## [0.8.0](https://github.com/factorial-io/scotty/compare/v0.7.0...v0.8.0) (2026-12-11)
 
 
