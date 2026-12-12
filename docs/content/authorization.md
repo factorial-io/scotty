@@ -243,6 +243,11 @@ stays accurate.
 - **Roles**: `/api/v1/authenticated/admin/roles`
   - GET - Requires `admin_read` - List all roles
   - POST - Requires `admin_write` - Create new role
+- **Role**: `/api/v1/authenticated/admin/roles/{name}`
+  - PATCH - Requires `admin_write` - Change the description, the permissions (replaced as a whole), or both; takes effect at once
+  - DELETE - Requires `admin_write` - Delete a role; refused with 409 while any assignment uses it, naming those users
+
+Role updates and deletions are refused with 409 when you would no longer hold `admin_write` afterwards, so you cannot lock yourself out of the admin API.
 - **Assignments**: `/api/v1/authenticated/admin/assignments`
   - GET - Requires `admin_read` - List all assignments
   - POST - Requires `admin_write` - Create new assignment

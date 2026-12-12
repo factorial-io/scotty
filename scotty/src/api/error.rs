@@ -90,6 +90,9 @@ pub enum AppError {
     #[error("{0}")]
     ActionNotFound(String),
 
+    #[error("{0}")]
+    RoleNotFound(String),
+
     #[error("Action not executable: {0}")]
     ActionNotExecutable(String),
 
@@ -167,6 +170,7 @@ impl AppError {
             AppError::MiddlewareNotAllowed(_) => StatusCode::BAD_REQUEST,
             AppError::AppNotRunning(_) => StatusCode::CONFLICT,
             AppError::ActionNotFound(_) => StatusCode::NOT_FOUND,
+            AppError::RoleNotFound(_) => StatusCode::NOT_FOUND,
             AppError::ActionNotExecutable(_) => StatusCode::FORBIDDEN,
             AppError::ActionAlreadyExists(_) => StatusCode::CONFLICT,
             AppError::OperationInProgress { .. } => StatusCode::CONFLICT,
@@ -253,9 +257,11 @@ impl From<anyhow::Error> for AppError {
 impl From<PolicyError> for AppError {
     fn from(e: PolicyError) -> Self {
         match e {
-            PolicyError::DuplicateScope(_) | PolicyError::DuplicateRole(_) => {
-                AppError::Conflict(e.to_string())
-            }
+            PolicyError::DuplicateScope(_)
+            | PolicyError::DuplicateRole(_)
+            | PolicyError::RoleInUse { .. }
+            | PolicyError::WouldLockOut => AppError::Conflict(e.to_string()),
+            PolicyError::UnknownRole(_) => AppError::RoleNotFound(e.to_string()),
             _ => AppError::BadRequest(e.to_string()),
         }
     }

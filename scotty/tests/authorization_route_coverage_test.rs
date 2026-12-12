@@ -94,6 +94,14 @@ const ROUTES: &[(&str, Gate)] = &[
     ("POST /api/v1/authenticated/admin/scopes", Middleware("admin_write")),
     ("GET /api/v1/authenticated/admin/roles", Middleware("admin_read")),
     ("POST /api/v1/authenticated/admin/roles", Middleware("admin_write")),
+    (
+        "PATCH /api/v1/authenticated/admin/roles/{name}",
+        Middleware("admin_write"),
+    ),
+    (
+        "DELETE /api/v1/authenticated/admin/roles/{name}",
+        Middleware("admin_write"),
+    ),
     ("GET /api/v1/authenticated/admin/assignments", Middleware("admin_read")),
     ("POST /api/v1/authenticated/admin/assignments", Middleware("admin_write")),
     ("DELETE /api/v1/authenticated/admin/assignments", Middleware("admin_write")),
@@ -107,11 +115,11 @@ const ROUTES: &[(&str, Gate)] = &[
     ("POST /api/v1/authenticated/apps/{app_name}/actions", Handler("action_read|action_write")),
 ];
 
-/// `require_permission(` calls in router.rs. Three of them guard two methods
-/// each (custom-actions, custom-actions/{action_name}, admin/assignments),
-/// hence 33 middleware operations.
-const REQUIRE_PERMISSION_CALLS: usize = 29;
-const MIDDLEWARE_OPERATIONS: usize = 33;
+/// `require_permission(` calls in router.rs. Four of them guard two methods
+/// each (custom-actions, custom-actions/{action_name}, admin/assignments,
+/// admin/roles/{name}), hence 35 middleware operations.
+const REQUIRE_PERMISSION_CALLS: usize = 30;
+const MIDDLEWARE_OPERATIONS: usize = 35;
 
 /// A policy with one role per permission, each held in [`SCOPE`] by
 /// `holder-<permission>@example.com`, and no `*` entry.

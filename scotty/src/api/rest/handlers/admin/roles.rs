@@ -1,10 +1,18 @@
 use crate::api::basic_auth::CurrentUser;
+use crate::services::AuthorizationService;
 use crate::{
     api::error::AppError, app_state::SharedAppState,
     services::authorization::types::PermissionOrWildcard,
 };
-use axum::{extract::State, response::IntoResponse, Extension, Json};
-use scotty_core::admin::{CreateRoleRequest, CreateRoleResponse, RoleInfo, RolesListResponse};
+use axum::{
+    extract::{Path, State},
+    response::IntoResponse,
+    Extension, Json,
+};
+use scotty_core::admin::{
+    CreateRoleRequest, CreateRoleResponse, RoleInfo, RolesListResponse, SuccessResponse,
+    UpdateRoleRequest,
+};
 use tracing::info;
 
 #[utoipa::path(
@@ -95,14 +103,7 @@ pub async fn create_role_handler(
         ));
     }
 
-    let parsed_permissions = request
-        .permissions
-        .iter()
-        .map(|p| {
-            PermissionOrWildcard::parse(p)
-                .ok_or_else(|| AppError::BadRequest(format!("Invalid permission: '{}'", p)))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let parsed_permissions = parse_permissions(&request.permissions)?;
 
     // A duplicate name is refused with 409; nothing changes on any error.
     auth_service
@@ -114,6 +115,106 @@ pub async fn create_role_handler(
     Ok(Json(CreateRoleResponse {
         success: true,
         message: format!("Role '{}' created successfully", request.name),
+    }))
+}
+
+fn parse_permissions(permissions: &[String]) -> Result<Vec<PermissionOrWildcard>, AppError> {
+    permissions
+        .iter()
+        .map(|p| {
+            PermissionOrWildcard::parse(p)
+                .ok_or_else(|| AppError::BadRequest(format!("Invalid permission: '{}'", p)))
+        })
+        .collect()
+}
+
+#[utoipa::path(
+    patch,
+    path = "/api/v1/authenticated/admin/roles/{name}",
+    request_body = UpdateRoleRequest,
+    params(("name" = String, Path, description = "Role name")),
+    responses(
+        (status = 200, response = inline(SuccessResponse)),
+        (status = 400, description = "Invalid request data"),
+        (status = 401, description = "Access token is missing or invalid"),
+        (status = 403, description = "Insufficient permissions - AdminWrite required"),
+        (status = 404, description = "Role does not exist"),
+        (status = 409, description = "The change would remove the caller's admin_write"),
+    ),
+    security(
+        ("bearerAuth" = [])
+    )
+)]
+pub async fn update_role_handler(
+    State(state): State<SharedAppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(name): Path<String>,
+    Json(request): Json<UpdateRoleRequest>,
+) -> Result<impl IntoResponse, AppError> {
+    info!("Admin updating role '{}' for user: {}", name, user.email);
+
+    if request.description.is_none() && request.permissions.is_none() {
+        return Err(AppError::BadRequest(
+            "Give a new description, new permissions, or both".to_string(),
+        ));
+    }
+    if request
+        .description
+        .as_deref()
+        .is_some_and(|d| d.trim().is_empty())
+    {
+        return Err(AppError::BadRequest(
+            "Role description cannot be empty".to_string(),
+        ));
+    }
+    let permissions = match &request.permissions {
+        Some(p) if p.is_empty() => {
+            return Err(AppError::BadRequest(
+                "Role must have at least one permission".to_string(),
+            ))
+        }
+        Some(p) => Some(parse_permissions(p)?),
+        None => None,
+    };
+
+    let caller = AuthorizationService::get_user_id_for_authorization(&user);
+    state
+        .auth_service
+        .update_role(&name, request.description.as_deref(), permissions, &caller)
+        .await?;
+
+    Ok(Json(SuccessResponse {
+        success: true,
+        message: format!("Role '{}' updated successfully", name),
+    }))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/authenticated/admin/roles/{name}",
+    params(("name" = String, Path, description = "Role name")),
+    responses(
+        (status = 200, response = inline(SuccessResponse)),
+        (status = 401, description = "Access token is missing or invalid"),
+        (status = 403, description = "Insufficient permissions - AdminWrite required"),
+        (status = 404, description = "Role does not exist"),
+        (status = 409, description = "Role is still assigned, or deleting it would remove the caller's admin_write"),
+    ),
+    security(
+        ("bearerAuth" = [])
+    )
+)]
+pub async fn delete_role_handler(
+    State(state): State<SharedAppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(name): Path<String>,
+) -> Result<impl IntoResponse, AppError> {
+    info!("Admin deleting role '{}' for user: {}", name, user.email);
+    let caller = AuthorizationService::get_user_id_for_authorization(&user);
+    state.auth_service.delete_role(&name, &caller).await?;
+    Ok(Json(SuccessResponse {
+        success: true,
+        message: format!("Role '{}' deleted", name),
     }))
 }
 
@@ -173,6 +274,56 @@ apps: {}"#;
         // Verify role was created
         let roles = auth_service.list_roles().await;
         assert!(roles.iter().any(|(name, _)| name == "test-role"));
+    }
+
+    #[tokio::test]
+    async fn role_update_takes_effect_at_once() {
+        let (auth_service, _temp_dir) = create_test_service().await;
+        auth_service
+            .create_role(
+                "developer",
+                vec![
+                    PermissionOrWildcard::Permission(Permission::View),
+                    PermissionOrWildcard::Permission(Permission::Manage),
+                ],
+                "Dev",
+            )
+            .await
+            .unwrap();
+        auth_service
+            .assign_user_role("dev@example.com", "developer", vec!["default".into()])
+            .await
+            .unwrap();
+        auth_service
+            .assign_user_role("root@example.com", "admin", vec!["*".into()])
+            .await
+            .unwrap();
+        let scopes = ["default".to_string()];
+        assert!(
+            auth_service
+                .check_permission_in_scopes("dev@example.com", &scopes, &Permission::Manage)
+                .await
+        );
+
+        auth_service
+            .update_role(
+                "developer",
+                None,
+                Some(vec![PermissionOrWildcard::Permission(Permission::View)]),
+                "root@example.com",
+            )
+            .await
+            .unwrap();
+        assert!(
+            !auth_service
+                .check_permission_in_scopes("dev@example.com", &scopes, &Permission::Manage)
+                .await
+        );
+        assert!(
+            auth_service
+                .check_permission_in_scopes("dev@example.com", &scopes, &Permission::View)
+                .await
+        );
     }
 
     #[test]

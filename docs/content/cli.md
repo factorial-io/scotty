@@ -759,6 +759,27 @@ scottyctl admin:roles:create developer "Developer access" --permissions view,man
 scottyctl admin:roles:create admin "Full access" --permissions "*"
 ```
 
+**Update a role:**
+```shell
+scottyctl admin:roles:update <NAME> [--description <DESCRIPTION>] [--permissions <PERMISSIONS>]
+```
+
+Give at least one of `--description` and `--permissions`. New permissions replace the current ones and take effect at once for everyone holding the role. The server refuses a change that would remove your own `admin_write`.
+
+**Delete a role:**
+```shell
+scottyctl admin:roles:delete <NAME>
+```
+
+The server refuses to delete a role that an assignment still uses and names those users; remove the assignments first.
+
+Example:
+```shell
+scottyctl admin:roles:update developer --permissions view,manage,logs
+scottyctl admin:roles:update developer --description "Developer access without shell"
+scottyctl admin:roles:delete auditor
+```
+
 ### Assignments Management
 
 **List all user assignments:**
