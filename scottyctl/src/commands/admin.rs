@@ -192,6 +192,11 @@ pub async fn create_role(context: &AppContext, cmd: &CreateRoleRequest) -> anyho
     )
 }
 
+/// Role names may contain `/`, `?` or spaces; keep them one path segment.
+fn role_path(name: &str) -> String {
+    format!("admin/roles/{}", urlencoding::encode(name))
+}
+
 pub async fn update_role(context: &AppContext, cmd: &AdminRoleUpdateCommand) -> anyhow::Result<()> {
     let ui = context.ui();
     ui.new_status_line(format!(
@@ -204,12 +209,7 @@ pub async fn update_role(context: &AppContext, cmd: &AdminRoleUpdateCommand) -> 
         description: cmd.description.clone(),
         permissions: cmd.permissions.clone(),
     })?;
-    let result = patch(
-        context.server(),
-        &format!("admin/roles/{}", cmd.name),
-        payload,
-    )
-    .await?;
+    let result = patch(context.server(), &role_path(&cmd.name), payload).await?;
 
     handle_success_response(
         ui,
@@ -227,7 +227,7 @@ pub async fn delete_role(context: &AppContext, cmd: &AdminRoleDeleteCommand) -> 
         context.server().server
     ));
 
-    let result = delete(context.server(), &format!("admin/roles/{}", cmd.name), None).await?;
+    let result = delete(context.server(), &role_path(&cmd.name), None).await?;
 
     handle_success_response(
         ui,
@@ -890,6 +890,12 @@ pub async fn delete_blueprint(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn role_path_keeps_the_name_in_one_segment() {
+        assert_eq!(role_path("dev"), "admin/roles/dev");
+        assert_eq!(role_path("ops/team a?b"), "admin/roles/ops%2Fteam%20a%3Fb");
+    }
     use crate::context::ServerSettings;
     use scotty_core::authorization::Permission;
     use scotty_core::settings::custom_action::ActionStatus;

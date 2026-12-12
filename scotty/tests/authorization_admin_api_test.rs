@@ -22,11 +22,17 @@ assignments:
 /// A server in dev auth mode acting as [`ADMIN`], and the policy file it
 /// writes to.
 async fn admin_server() -> (TestServer, std::path::PathBuf) {
+    server_with(POLICY, "dev").await
+}
+
+/// A server with `policy` in `auth_mode`, and the policy file it writes to.
+/// In bearer mode the tokens come from `tests/test_bearer_auth.yaml`.
+async fn server_with(policy: &str, auth_mode: &str) -> (TestServer, std::path::PathBuf) {
     let dir = tempfile::tempdir().unwrap().keep();
-    std::fs::write(dir.join("policy.yaml"), POLICY).unwrap();
+    std::fs::write(dir.join("policy.yaml"), policy).unwrap();
     let settings: scotty::settings::config::Settings = config::Config::builder()
         .add_source(config::File::with_name("tests/test_bearer_auth"))
-        .set_override("api.auth_mode", "dev")
+        .set_override("api.auth_mode", auth_mode)
         .unwrap()
         .set_override("api.dev_user_email", ADMIN)
         .unwrap()
@@ -332,6 +338,59 @@ async fn admin_write_through_another_role_allows_the_change() {
     // Now `ops` is the caller's only source of admin_write.
     let response = server
         .patch("/api/v1/authenticated/admin/roles/ops")
+        .json(&json!({ "permissions": ["admin_read"] }))
+        .await;
+    assert_eq!(response.status_code(), 409, "{}", response.text());
+}
+
+#[tokio::test]
+async fn role_names_are_taken_from_one_encoded_path_segment() {
+    let (server, policy) = admin_server().await;
+    let response = server
+        .post("/api/v1/authenticated/admin/roles")
+        .json(&json!({ "name": "ops/team a?b", "permissions": ["view"], "description": "Ops" }))
+        .await;
+    assert_eq!(response.status_code(), 200, "{}", response.text());
+
+    let path = "/api/v1/authenticated/admin/roles/ops%2Fteam%20a%3Fb";
+    let response = server
+        .patch(path)
+        .json(&json!({ "description": "Ops team" }))
+        .await;
+    assert_eq!(response.status_code(), 200, "{}", response.text());
+    let response = server.delete(path).await;
+    assert_eq!(response.status_code(), 200, "{}", response.text());
+    assert!(!std::fs::read_to_string(&policy)
+        .unwrap()
+        .contains("ops/team"));
+}
+
+/// The lockout check sees bearer-token callers as the permission check does.
+#[tokio::test]
+async fn lockout_check_uses_the_bearer_identity() {
+    const BEARER_POLICY: &str = r#"
+scopes:
+  staging: { description: Staging, created_at: 2024-01-01T00:00:00Z }
+roles:
+  admin: { permissions: ['*'], description: Admin }
+  developer: { permissions: [view], description: Developer }
+assignments:
+  identifier:admin:
+    - { role: admin, scopes: ['*'] }
+"#;
+    let (server, _policy) = server_with(BEARER_POLICY, "bearer").await;
+    let token = "test-bearer-token-123";
+
+    let response = server
+        .patch("/api/v1/authenticated/admin/roles/developer")
+        .authorization_bearer(token)
+        .json(&json!({ "permissions": ["view", "logs"] }))
+        .await;
+    assert_eq!(response.status_code(), 200, "{}", response.text());
+
+    let response = server
+        .patch("/api/v1/authenticated/admin/roles/admin")
+        .authorization_bearer(token)
         .json(&json!({ "permissions": ["admin_read"] }))
         .await;
     assert_eq!(response.status_code(), 409, "{}", response.text());
