@@ -213,11 +213,11 @@ not applicable" in the review log (see Phase 4).
 |---|---|---|---|---|
 | 1 | Authentication core | V6, V7 | `api/auth_core.rs`, `api/basic_auth.rs`, `api/rest/handlers/login.rs` | Does every auth mode (dev, bearer, OAuth, hybrid) fail closed? Can `dev` mode be enabled by accident in a production config? Are token comparisons constant-time everywhere? |
 | 2 | OAuth / OIDC | V10 | `oauth/*` | Exact-match redirect URI allow-list, state and PKCE bound to the session, single-use codes, expiry of device codes, cleanup of stored sessions, secrets wrapped so they are not logged |
-| 3 | Authorization (REST) | V8 | `api/middleware/authorization.rs`, `services/authorization/*`, every handler that takes `{app}` | Is every route mapped to a permission? Is the scope taken from the stored app and never from the request? Do admin routes require `admin_*`? Is there a test per route that denies the wrong role? |
+| 3 | Authorization (REST) | V8 | `api/middleware/authorization.rs`, `services/authorization/*`, `api/rest/handlers/admin/*`, every handler that takes `{app}` | Is every route mapped to a permission? Is the scope taken from the stored app and never from the request? Do admin routes require `admin_*`? Is there a test per route that denies the wrong role? Can role update or delete (`PATCH`/`DELETE /admin/roles/{name}`) remove the caller's own `admin_write`, leave an assignment pointing at a deleted role, or be steered to another role through the encoded name? |
 | 4 | Authorization (WebSocket) | V8, V4 | `api/websocket/*`, `docker/services/*` | Does every message type check authentication *and* ownership of the referenced ID (`session_id`, `stream_id`, `task_id`)? Is authorization re-checked if a token expires or permissions change during a long-lived connection? |
 | 5 | App creation and file handling | V5, V12 | `api/rest/handlers/apps/create.rs`, `docker/steps/files.rs`, `api/rest/handlers/files.rs`, `scotty-core/src/apps/file_list.rs` | Size limits applied after decompression, file name normalisation, symlink handling, container path validation in `app:cp`, limits on file count |
-| 6 | Compose and host isolation | V13, CIS Docker | `docker/*`, blueprints, `app:adopt` | Which compose features are allowed? Is the `create` permission documented as host-level trust? Are per-app networks isolated from each other and from Scotty's own API? |
-| 7 | Custom and blueprint actions | V8, V11 | `api/rest/handlers/apps/custom_action*.rs`, `scotty-core/src/settings/custom_action.rs` | Approval cannot be bypassed or raced; approved command is immutable after approval; command parsing does not allow injection into another service or the host |
+| 6 | Compose and host isolation | V13, CIS Docker | `docker/*`, `docker/compose_policy.rs`, blueprints, `app:adopt` | Which compose features are allowed? Is the `create` permission documented as host-level trust? Are per-app networks isolated from each other and from Scotty's own API? Does the deny list for uploaded blueprints catch every way to reach the host (privileged, capabilities, host namespaces, bind mounts, devices, secrets and configs files, build contexts, env files, variable substitution in host paths, extra compose or override files)? |
+| 7 | Custom actions and uploaded blueprints | V8, V11 | `api/rest/handlers/apps/custom_action*.rs`, `scotty-core/src/settings/custom_action.rs`, `api/rest/handlers/admin/blueprints.rs`, `services/blueprint_store.rs` | Approval cannot be bypassed or raced; approved command is immutable after approval; command parsing does not allow injection into another service or the host. For uploaded blueprints (`/admin/blueprints/*`, `blueprint_manage` and `blueprint_approve`): only an approved version is ever used; approve and reject bind to the reviewed version digest; any file change needs approval again; the uploader cannot approve their own upload; built-in names cannot be shadowed; revoke stops new apps; delete is refused while an app uses the blueprint; stored uploads cannot escape the upload directory |
 | 8 | Secrets handling | V13, V14 | `onepassword/*`, `settings`, logging, telemetry | Secrets never appear in logs, traces, task output, API responses or error messages; `op://` resolution is scoped to the app's own vault items |
 | 9 | Load balancer config | V13 | `docker/loadbalancer/*`, `api/rest/handlers/landing.rs` | User-controlled values (domains, basic-auth, middlewares) escaped in generated Traefik/HAProxy config; landing page redirect targets restricted to known apps |
 | 10 | Rate limiting and resource exhaustion | V2 (business logic) | `api/rate_limiting/*`, WebSocket client handling | Limits apply to unauthenticated routes and WebSocket messages; limits are per instance (document this); bounded queues per connection |
@@ -261,6 +261,14 @@ on the throwaway Docker host.
 - Custom action approval workflow: state transitions that should be
   impossible (execute while pending, edit after approval, approve one's own
   action if that is not intended).
+- Blueprint upload workflow: create an app from a pending, rejected or
+  revoked blueprint; approve one's own upload, also through a second identity
+  (OAuth login plus bearer token); swap the pending version between review
+  and approval; re-upload a changed file without new approval; delete a
+  blueprint while an app is being created from it; upload files with `..`
+  in their names, blueprint names with `/` or `..`, or oversized content.
+- Role administration: update or delete roles as a non-admin; lock oneself
+  out; delete a role that is still assigned; role names with `/`, `?` or `%`.
 - Token lifecycle: logout, expiry, revoked OAuth sessions and removed bearer
   tokens actually stop working, including on open WebSocket connections.
 - OAuth flows against the WSTG-ATHN and OAuth test cases (redirect handling,
