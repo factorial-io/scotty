@@ -25,6 +25,17 @@ pub struct CreateRoleRequest {
     pub permissions: Vec<String>,
 }
 
+/// Request to change a role; omitted fields stay as they are
+#[derive(Debug, Clone, Default, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct UpdateRoleRequest {
+    /// New description
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// New permissions, replacing the current ones. Use '*' for wildcard
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<Vec<String>>,
+}
+
 /// Request to create a user assignment
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "clap", derive(clap::Parser))]

@@ -85,6 +85,8 @@ rest:
   POST /api/v1/authenticated/admin/scopes: admin_write
   GET /api/v1/authenticated/admin/roles: admin_read
   POST /api/v1/authenticated/admin/roles: admin_write
+  PATCH /api/v1/authenticated/admin/roles/{name}: admin_write
+  DELETE /api/v1/authenticated/admin/roles/{name}: admin_write
   GET /api/v1/authenticated/admin/assignments: admin_read
   POST /api/v1/authenticated/admin/assignments: admin_write
   DELETE /api/v1/authenticated/admin/assignments: admin_write

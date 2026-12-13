@@ -155,6 +155,15 @@ pub enum Commands {
     #[command(name = "admin:roles:create")]
     AdminRolesCreate(CreateRoleRequest),
 
+    /// Change a role's description and/or permissions; takes effect at once
+    /// for everyone holding the role
+    #[command(name = "admin:roles:update")]
+    AdminRolesUpdate(AdminRoleUpdateCommand),
+
+    /// Delete a role no assignment uses
+    #[command(name = "admin:roles:delete")]
+    AdminRolesDelete(AdminRoleDeleteCommand),
+
     /// List all user assignments
     #[command(name = "admin:assignments:list")]
     AdminAssignmentsList,
@@ -359,6 +368,25 @@ pub struct AdminBlueprintReviewCommand {
     /// Required for approve and reject; a newer upload is refused.
     #[arg(long)]
     pub version: Option<String>,
+}
+
+#[derive(Debug, Parser)]
+#[command(group(clap::ArgGroup::new("change").required(true).multiple(true).args(["description", "permissions"])))]
+pub struct AdminRoleUpdateCommand {
+    /// Name of the role
+    pub name: String,
+    /// New description
+    #[arg(long)]
+    pub description: Option<String>,
+    /// New permissions (comma-separated), replacing the current ones. Use '*' for wildcard
+    #[arg(long, value_delimiter = ',')]
+    pub permissions: Option<Vec<String>>,
+}
+
+#[derive(Debug, Parser)]
+pub struct AdminRoleDeleteCommand {
+    /// Name of the role
+    pub name: String,
 }
 
 #[derive(Debug, Parser)]
@@ -582,5 +610,27 @@ mod tests {
         assert!(!cli.no_wait);
         let cli = Cli::parse_from(["scottyctl", "--no-wait", "app:list"]);
         assert!(cli.no_wait);
+    }
+
+    #[test]
+    fn role_update_needs_a_change() {
+        assert!(Cli::try_parse_from(["scottyctl", "admin:roles:update", "dev"]).is_err());
+
+        let cli = Cli::parse_from([
+            "scottyctl",
+            "admin:roles:update",
+            "dev",
+            "--permissions",
+            "view,logs",
+        ]);
+        let Commands::AdminRolesUpdate(cmd) = cli.command else {
+            panic!("wrong command");
+        };
+        assert_eq!(cmd.name, "dev");
+        assert_eq!(cmd.description, None);
+        assert_eq!(cmd.permissions, Some(vec!["view".into(), "logs".into()]));
+
+        let cli = Cli::parse_from(["scottyctl", "admin:roles:delete", "dev"]);
+        assert!(matches!(cli.command, Commands::AdminRolesDelete(c) if c.name == "dev"));
     }
 }

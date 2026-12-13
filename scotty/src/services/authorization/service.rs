@@ -348,6 +348,67 @@ impl AuthorizationService {
         Ok(())
     }
 
+    /// Change a role's description and/or permissions. `caller` must still
+    /// hold `admin_write` afterwards.
+    pub async fn update_role(
+        &self,
+        name: &str,
+        description: Option<&str>,
+        permissions: Option<Vec<PermissionOrWildcard>>,
+        caller: &str,
+    ) -> Result<()> {
+        self.update_guarded(
+            |config| {
+                let role = config
+                    .roles
+                    .get_mut(name)
+                    .ok_or_else(|| PolicyError::UnknownRole(name.to_string()))?;
+                if let Some(description) = description {
+                    role.description = description.to_string();
+                }
+                if let Some(permissions) = permissions {
+                    role.permissions = permissions;
+                }
+                Ok(())
+            },
+            caller,
+        )
+        .await?;
+        info!("Updated role '{}'", name);
+        Ok(())
+    }
+
+    /// Delete a role no assignment names. `caller` must still hold
+    /// `admin_write` afterwards.
+    pub async fn delete_role(&self, name: &str, caller: &str) -> Result<()> {
+        self.update_guarded(
+            |config| {
+                if !config.roles.contains_key(name) {
+                    return Err(PolicyError::UnknownRole(name.to_string()));
+                }
+                let mut users: Vec<String> = config
+                    .assignments
+                    .iter()
+                    .filter(|(_, entries)| entries.iter().any(|a| a.role == name))
+                    .map(|(user, _)| user.clone())
+                    .collect();
+                if !users.is_empty() {
+                    users.sort();
+                    return Err(PolicyError::RoleInUse {
+                        role: name.to_string(),
+                        users,
+                    });
+                }
+                config.roles.remove(name);
+                Ok(())
+            },
+            caller,
+        )
+        .await?;
+        info!("Deleted role '{}'", name);
+        Ok(())
+    }
+
     /// Assign role to user for specific scopes. Assigning the same role and
     /// scopes again changes nothing.
     pub async fn assign_user_role(
@@ -396,10 +457,39 @@ impl AuthorizationService {
         &self,
         change: impl FnOnce(&mut AuthConfig) -> Result<(), PolicyError>,
     ) -> Result<()> {
+        self.apply(change, None).await
+    }
+
+    /// Like [`Self::update`], but refuses a result in which `caller` no
+    /// longer holds `admin_write`.
+    async fn update_guarded(
+        &self,
+        change: impl FnOnce(&mut AuthConfig) -> Result<(), PolicyError>,
+        caller: &str,
+    ) -> Result<()> {
+        self.apply(change, Some(caller)).await
+    }
+
+    async fn apply(
+        &self,
+        change: impl FnOnce(&mut AuthConfig) -> Result<(), PolicyError>,
+        keep_admin: Option<&str>,
+    ) -> Result<()> {
         let _write = self.write.lock().await;
         let mut config = self.policy.load().config().clone();
         change(&mut config)?;
         let policy = Policy::compile(config)?;
+        if let Some(caller) = keep_admin {
+            let decision = policy.decide(
+                &self.app_scopes.load(),
+                caller,
+                Permission::AdminWrite.into(),
+                Target::Global,
+            );
+            if !decision.is_allowed() {
+                return Err(PolicyError::WouldLockOut.into());
+            }
+        }
         // The fallback service lives in memory only.
         if !self.config_path.starts_with("fallback/") {
             ConfigManager::save_config(policy.config(), self.config_path()).await?;

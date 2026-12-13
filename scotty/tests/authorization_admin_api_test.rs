@@ -22,11 +22,17 @@ assignments:
 /// A server in dev auth mode acting as [`ADMIN`], and the policy file it
 /// writes to.
 async fn admin_server() -> (TestServer, std::path::PathBuf) {
+    server_with(POLICY, "dev").await
+}
+
+/// A server with `policy` in `auth_mode`, and the policy file it writes to.
+/// In bearer mode the tokens come from `tests/test_bearer_auth.yaml`.
+async fn server_with(policy: &str, auth_mode: &str) -> (TestServer, std::path::PathBuf) {
     let dir = tempfile::tempdir().unwrap().keep();
-    std::fs::write(dir.join("policy.yaml"), POLICY).unwrap();
+    std::fs::write(dir.join("policy.yaml"), policy).unwrap();
     let settings: scotty::settings::config::Settings = config::Config::builder()
         .add_source(config::File::with_name("tests/test_bearer_auth"))
-        .set_override("api.auth_mode", "dev")
+        .set_override("api.auth_mode", auth_mode)
         .unwrap()
         .set_override("api.dev_user_email", ADMIN)
         .unwrap()
@@ -172,4 +178,220 @@ async fn valid_assignment_is_accepted() {
     assert_eq!(response.status_code(), 200, "{}", response.text());
     let body: Value = response.json();
     assert_eq!(body["success"], true);
+}
+
+async fn assign(server: &TestServer, user: &str, role: &str) {
+    let response = server
+        .post("/api/v1/authenticated/admin/assignments")
+        .json(&json!({ "user_id": user, "role": role, "scopes": ["staging"] }))
+        .await;
+    assert_eq!(response.status_code(), 200, "{}", response.text());
+}
+
+#[tokio::test]
+async fn role_update_replaces_permissions_and_is_saved() {
+    let (server, policy) = admin_server().await;
+    let response = server
+        .patch("/api/v1/authenticated/admin/roles/developer")
+        .json(&json!({ "permissions": ["view", "logs"] }))
+        .await;
+    assert_eq!(response.status_code(), 200, "{}", response.text());
+
+    let response = server
+        .patch("/api/v1/authenticated/admin/roles/developer")
+        .json(&json!({ "description": "Read and logs" }))
+        .await;
+    assert_eq!(response.status_code(), 200, "{}", response.text());
+
+    let dir = policy.parent().unwrap().to_str().unwrap();
+    let reloaded = scotty::services::AuthorizationService::new(dir)
+        .await
+        .unwrap();
+    let roles = reloaded.list_roles().await;
+    let (_, developer) = roles.iter().find(|(n, _)| n == "developer").unwrap();
+    assert_eq!(developer.description, "Read and logs");
+    let perms: Vec<String> = developer
+        .permissions
+        .iter()
+        .map(|p| p.as_policy_string())
+        .collect();
+    assert_eq!(perms, ["view", "logs"]);
+}
+
+/// Each case: method, path, body, expected status, value the message must name.
+#[tokio::test]
+async fn invalid_role_changes_are_refused_and_change_nothing() {
+    let (server, policy) = admin_server().await;
+    assign(&server, "jane@example.com", "developer").await;
+    assign(&server, "@example.org", "developer").await;
+    let before = std::fs::read_to_string(&policy).unwrap();
+
+    let roles = "/api/v1/authenticated/admin/roles";
+    let cases: Vec<(&str, String, Option<Value>, u16, &str)> = vec![
+        (
+            "PATCH",
+            format!("{roles}/devloper"),
+            Some(json!({ "description": "x" })),
+            404,
+            "devloper",
+        ),
+        (
+            "PATCH",
+            format!("{roles}/developer"),
+            Some(json!({})),
+            400,
+            "description",
+        ),
+        (
+            "PATCH",
+            format!("{roles}/developer"),
+            Some(json!({ "description": " " })),
+            400,
+            "description",
+        ),
+        (
+            "PATCH",
+            format!("{roles}/developer"),
+            Some(json!({ "permissions": [] })),
+            400,
+            "permission",
+        ),
+        (
+            "PATCH",
+            format!("{roles}/developer"),
+            Some(json!({ "permissions": ["veiw"] })),
+            400,
+            "veiw",
+        ),
+        ("DELETE", format!("{roles}/devloper"), None, 404, "devloper"),
+        (
+            "DELETE",
+            format!("{roles}/developer"),
+            None,
+            409,
+            "jane@example.com",
+        ),
+        (
+            "DELETE",
+            format!("{roles}/developer"),
+            None,
+            409,
+            "@example.org",
+        ),
+        // The caller holds admin_write only through `admin`.
+        (
+            "PATCH",
+            format!("{roles}/admin"),
+            Some(json!({ "permissions": ["admin_read"] })),
+            409,
+            "admin_write",
+        ),
+    ];
+    for (method, path, body, status, needle) in cases {
+        let request = match method {
+            "PATCH" => server.patch(&path),
+            _ => server.delete(&path),
+        };
+        let response = match body {
+            Some(body) => request.json(&body).await,
+            None => request.await,
+        };
+        assert_eq!(
+            response.status_code(),
+            status,
+            "{method} {path}: {}",
+            response.text()
+        );
+        let msg = message(&response);
+        assert!(msg.contains(needle), "{method} {path}: {msg}");
+    }
+    assert_eq!(std::fs::read_to_string(&policy).unwrap(), before);
+}
+
+#[tokio::test]
+async fn unused_role_is_deleted() {
+    let (server, policy) = admin_server().await;
+    let response = server
+        .delete("/api/v1/authenticated/admin/roles/developer")
+        .await;
+    assert_eq!(response.status_code(), 200, "{}", response.text());
+    let written = std::fs::read_to_string(&policy).unwrap();
+    assert!(!written.contains("developer"), "{written}");
+}
+
+#[tokio::test]
+async fn admin_write_through_another_role_allows_the_change() {
+    let (server, _policy) = admin_server().await;
+    let response = server
+        .post("/api/v1/authenticated/admin/roles")
+        .json(&json!({ "name": "ops", "permissions": ["admin_read", "admin_write"], "description": "Ops" }))
+        .await;
+    assert_eq!(response.status_code(), 200, "{}", response.text());
+    assign(&server, ADMIN, "ops").await;
+
+    let response = server
+        .patch("/api/v1/authenticated/admin/roles/admin")
+        .json(&json!({ "permissions": ["view"] }))
+        .await;
+    assert_eq!(response.status_code(), 200, "{}", response.text());
+
+    // Now `ops` is the caller's only source of admin_write.
+    let response = server
+        .patch("/api/v1/authenticated/admin/roles/ops")
+        .json(&json!({ "permissions": ["admin_read"] }))
+        .await;
+    assert_eq!(response.status_code(), 409, "{}", response.text());
+}
+
+#[tokio::test]
+async fn role_names_are_taken_from_one_encoded_path_segment() {
+    let (server, policy) = admin_server().await;
+    let response = server
+        .post("/api/v1/authenticated/admin/roles")
+        .json(&json!({ "name": "ops/team a?b", "permissions": ["view"], "description": "Ops" }))
+        .await;
+    assert_eq!(response.status_code(), 200, "{}", response.text());
+
+    let path = "/api/v1/authenticated/admin/roles/ops%2Fteam%20a%3Fb";
+    let response = server
+        .patch(path)
+        .json(&json!({ "description": "Ops team" }))
+        .await;
+    assert_eq!(response.status_code(), 200, "{}", response.text());
+    let response = server.delete(path).await;
+    assert_eq!(response.status_code(), 200, "{}", response.text());
+    assert!(!std::fs::read_to_string(&policy)
+        .unwrap()
+        .contains("ops/team"));
+}
+
+/// The lockout check sees bearer-token callers as the permission check does.
+#[tokio::test]
+async fn lockout_check_uses_the_bearer_identity() {
+    const BEARER_POLICY: &str = r#"
+scopes:
+  staging: { description: Staging, created_at: 2024-01-01T00:00:00Z }
+roles:
+  admin: { permissions: ['*'], description: Admin }
+  developer: { permissions: [view], description: Developer }
+assignments:
+  identifier:admin:
+    - { role: admin, scopes: ['*'] }
+"#;
+    let (server, _policy) = server_with(BEARER_POLICY, "bearer").await;
+    let token = "test-bearer-token-123";
+
+    let response = server
+        .patch("/api/v1/authenticated/admin/roles/developer")
+        .authorization_bearer(token)
+        .json(&json!({ "permissions": ["view", "logs"] }))
+        .await;
+    assert_eq!(response.status_code(), 200, "{}", response.text());
+
+    let response = server
+        .patch("/api/v1/authenticated/admin/roles/admin")
+        .authorization_bearer(token)
+        .json(&json!({ "permissions": ["admin_read"] }))
+        .await;
+    assert_eq!(response.status_code(), 409, "{}", response.text());
 }

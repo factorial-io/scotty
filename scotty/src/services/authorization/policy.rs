@@ -27,6 +27,12 @@ pub enum PolicyError {
     DuplicateScope(String),
     #[error("Role '{0}' already exists")]
     DuplicateRole(String),
+    #[error("Role '{0}' does not exist")]
+    UnknownRole(String),
+    #[error("Role '{role}' is still assigned to: {}", users.join(", "))]
+    RoleInUse { role: String, users: Vec<String> },
+    #[error("This change would remove your own admin_write permission")]
+    WouldLockOut,
 }
 
 /// A set of [`Permission`]s, one bit per variant.

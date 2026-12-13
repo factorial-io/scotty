@@ -4,10 +4,11 @@ use serde_json::json;
 use tabled::{builder::Builder, settings::Style};
 
 use crate::{
-    api::{delete, get, post, with_busy_wait},
+    api::{delete, get, patch, post, with_busy_wait},
     cli::{
         AdminActionGetCommand, AdminActionReviewCommand, AdminBlueprintDeleteCommand,
         AdminBlueprintGetCommand, AdminBlueprintReviewCommand, AdminBlueprintUploadCommand,
+        AdminRoleDeleteCommand, AdminRoleUpdateCommand,
     },
     context::AppContext,
     utils::{files::collect_files, ui::Ui},
@@ -16,7 +17,7 @@ use base64::{prelude::BASE64_STANDARD, Engine};
 use flate2::{write::GzEncoder, Compression};
 use scotty_core::admin::{
     CreateAssignmentRequest, CreateRoleRequest, CreateScopeRequest, GetUserPermissionsRequest,
-    RemoveAssignmentRequest, SuccessResponse, TestPermissionRequest,
+    RemoveAssignmentRequest, SuccessResponse, TestPermissionRequest, UpdateRoleRequest,
 };
 use scotty_core::settings::custom_action::CustomAction;
 use std::io::Write;
@@ -188,6 +189,51 @@ pub async fn create_role(context: &AppContext, cmd: &CreateRoleRequest) -> anyho
         result,
         format!("Role '{}' created successfully.", cmd.name.bright_green()),
         "Failed to create role",
+    )
+}
+
+/// Role names may contain `/`, `?` or spaces; keep them one path segment.
+fn role_path(name: &str) -> String {
+    format!("admin/roles/{}", urlencoding::encode(name))
+}
+
+pub async fn update_role(context: &AppContext, cmd: &AdminRoleUpdateCommand) -> anyhow::Result<()> {
+    let ui = context.ui();
+    ui.new_status_line(format!(
+        "Updating role '{}' on {} ...",
+        cmd.name.bright_blue(),
+        context.server().server
+    ));
+
+    let payload = serde_json::to_value(UpdateRoleRequest {
+        description: cmd.description.clone(),
+        permissions: cmd.permissions.clone(),
+    })?;
+    let result = patch(context.server(), &role_path(&cmd.name), payload).await?;
+
+    handle_success_response(
+        ui,
+        result,
+        format!("Role '{}' updated successfully.", cmd.name.bright_green()),
+        "Failed to update role",
+    )
+}
+
+pub async fn delete_role(context: &AppContext, cmd: &AdminRoleDeleteCommand) -> anyhow::Result<()> {
+    let ui = context.ui();
+    ui.new_status_line(format!(
+        "Deleting role '{}' on {} ...",
+        cmd.name.bright_blue(),
+        context.server().server
+    ));
+
+    let result = delete(context.server(), &role_path(&cmd.name), None).await?;
+
+    handle_success_response(
+        ui,
+        result,
+        format!("Role '{}' deleted.", cmd.name.bright_green()),
+        "Failed to delete role",
     )
 }
 
@@ -844,6 +890,12 @@ pub async fn delete_blueprint(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn role_path_keeps_the_name_in_one_segment() {
+        assert_eq!(role_path("dev"), "admin/roles/dev");
+        assert_eq!(role_path("ops/team a?b"), "admin/roles/ops%2Fteam%20a%3Fb");
+    }
     use crate::context::ServerSettings;
     use scotty_core::authorization::Permission;
     use scotty_core::settings::custom_action::ActionStatus;

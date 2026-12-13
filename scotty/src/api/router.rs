@@ -2,7 +2,7 @@ use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use axum::Router;
 use scotty_core::apps::app_data::AppData;
 use scotty_core::apps::app_data::AppOperation;
@@ -100,7 +100,8 @@ use crate::api::rest::handlers::admin::permissions::{
     __path_test_permission_handler,
 };
 use crate::api::rest::handlers::admin::roles::{
-    __path_create_role_handler, __path_list_roles_handler,
+    __path_create_role_handler, __path_delete_role_handler, __path_list_roles_handler,
+    __path_update_role_handler,
 };
 use crate::api::rest::handlers::admin::scopes::{
     __path_create_scope_handler, __path_list_scopes_handler,
@@ -136,7 +137,9 @@ use super::rest::handlers::admin::custom_actions::{
 use super::rest::handlers::admin::permissions::{
     get_user_permissions_handler, list_available_permissions_handler, test_permission_handler,
 };
-use super::rest::handlers::admin::roles::{create_role_handler, list_roles_handler};
+use super::rest::handlers::admin::roles::{
+    create_role_handler, delete_role_handler, list_roles_handler, update_role_handler,
+};
 use super::rest::handlers::admin::scopes::{create_scope_handler, list_scopes_handler};
 use super::rest::handlers::apps::create::create_app_handler;
 use super::rest::handlers::apps::custom_action::run_custom_action_handler;
@@ -170,7 +173,7 @@ use scotty_core::admin::{
     CreateAssignmentResponse, CreateRoleRequest, CreateRoleResponse, CreateScopeRequest,
     CreateScopeResponse, RemoveAssignmentRequest, RemoveAssignmentResponse, RoleInfo,
     RolesListResponse, ScopeInfo as AdminScopeInfo, ScopesListResponse, TestPermissionRequest,
-    TestPermissionResponse, UserPermissionsResponse,
+    TestPermissionResponse, UpdateRoleRequest, UserPermissionsResponse,
 };
 
 #[derive(OpenApi)]
@@ -215,6 +218,8 @@ use scotty_core::admin::{
         create_scope_handler,
         list_roles_handler,
         create_role_handler,
+        update_role_handler,
+        delete_role_handler,
         list_assignments_handler,
         create_assignment_handler,
         remove_assignment_handler,
@@ -251,7 +256,7 @@ use scotty_core::admin::{
             ScopeInfo, UserScopesResponse,
             // Admin API schemas
             AdminScopeInfo, ScopesListResponse, CreateScopeRequest, CreateScopeResponse,
-            RoleInfo, RolesListResponse, CreateRoleRequest, CreateRoleResponse,
+            RoleInfo, RolesListResponse, CreateRoleRequest, CreateRoleResponse, UpdateRoleRequest,
             AssignmentInfo, AssignmentsListResponse, CreateAssignmentRequest, CreateAssignmentResponse,
             RemoveAssignmentRequest, RemoveAssignmentResponse, Assignment,
             TestPermissionRequest, TestPermissionResponse, UserPermissionsResponse, AvailablePermissionsResponse,
@@ -505,6 +510,15 @@ impl ApiRoutes {
                             require_permission(Permission::AdminWrite),
                         )),
                     ),
+            )
+            .route(
+                "/api/v1/authenticated/admin/roles/{name}",
+                patch(update_role_handler)
+                    .delete(delete_role_handler)
+                    .route_layer(middleware::from_fn_with_state(
+                        state.clone(),
+                        require_permission(Permission::AdminWrite),
+                    )),
             )
             .route(
                 "/api/v1/authenticated/admin/assignments",

@@ -239,15 +239,16 @@ async fn send_request(
                 .post_json::<Value, Value>(url, body.unwrap_or(&empty))
                 .await
         }
-        "delete" => {
-            // DELETE requests with JSON bodies need manual handling since there's no delete_json method
+        m @ ("delete" | "patch") => {
+            // DELETE and PATCH need manual handling: HttpClient has no json helpers for them
+            let verb = if m == "patch" {
+                reqwest::Method::PATCH
+            } else {
+                reqwest::Method::DELETE
+            };
             let response = match body {
-                Some(body) => {
-                    client
-                        .request_with_body(reqwest::Method::DELETE, url, body)
-                        .await?
-                }
-                None => client.request(reqwest::Method::DELETE, url).await?,
+                Some(body) => client.request_with_body(verb, url, body).await?,
+                None => client.request(verb, url).await?,
             };
             if !response.status().is_success() {
                 return Err(RetryError::NonRetriable(
@@ -374,6 +375,10 @@ pub async fn delete(
     body: Option<Value>,
 ) -> anyhow::Result<Value> {
     get_or_post(server, method, "delete", body).await
+}
+
+pub async fn patch(server: &ServerSettings, method: &str, body: Value) -> anyhow::Result<Value> {
+    get_or_post(server, method, "patch", Some(body)).await
 }
 
 /// Get with access to HttpError for better error handling
