@@ -854,6 +854,16 @@ scottyctl admin:roles:create developer <span class="token string">"Developer acc
 
 <span class="token comment"># Create an admin role with all permissions</span>
 scottyctl admin:roles:create admin <span class="token string">"Full access"</span> <span class="token parameter variable">--permissions</span> <span class="token string">"*"</span></code></pre>
+<p><strong>Update a role:</strong></p>
+<pre class="language-shell"><code class="language-shell">scottyctl admin:roles:update <span class="token operator">&lt;</span>NAME<span class="token operator">&gt;</span> <span class="token punctuation">[</span>--description <span class="token operator">&lt;</span>DESCRIPTION<span class="token operator">&gt;</span><span class="token punctuation">]</span> <span class="token punctuation">[</span>--permissions <span class="token operator">&lt;</span>PERMISSIONS<span class="token operator">&gt;</span><span class="token punctuation">]</span></code></pre>
+<p>Give at least one of <code>--description</code> and <code>--permissions</code>. New permissions replace the current ones and take effect at once for everyone holding the role. The server refuses a change that would remove your own <code>admin_write</code>.</p>
+<p><strong>Delete a role:</strong></p>
+<pre class="language-shell"><code class="language-shell">scottyctl admin:roles:delete <span class="token operator">&lt;</span>NAME<span class="token operator">&gt;</span></code></pre>
+<p>The server refuses to delete a role that an assignment still uses and names those users; remove the assignments first.</p>
+<p>Example:</p>
+<pre class="language-shell"><code class="language-shell">scottyctl admin:roles:update developer <span class="token parameter variable">--permissions</span> view,manage,logs
+scottyctl admin:roles:update developer <span class="token parameter variable">--description</span> <span class="token string">"Developer access without shell"</span>
+scottyctl admin:roles:delete auditor</code></pre>
 <h3 id="assignments-management" tabindex="-1"><a class="header-anchor" href="#assignments-management">
         <span class="u-hiddenVisually">Jump to heading</span>
         <span aria-hidden="true">#</span>

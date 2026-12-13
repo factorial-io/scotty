@@ -396,6 +396,15 @@ stays accurate.</p>
 <li>POST - Requires <code>admin_write</code> - Create new role</li>
 </ul>
 </li>
+<li><strong>Role</strong>: <code>/api/v1/authenticated/admin/roles/{name}</code>
+<ul>
+<li>PATCH - Requires <code>admin_write</code> - Change the description, the permissions (replaced as a whole), or both; takes effect at once</li>
+<li>DELETE - Requires <code>admin_write</code> - Delete a role; refused with 409 while any assignment uses it, naming those users</li>
+</ul>
+</li>
+</ul>
+<p>Role updates and deletions are refused with 409 when you would no longer hold <code>admin_write</code> afterwards, so you cannot lock yourself out of the admin API.</p>
+<ul>
 <li><strong>Assignments</strong>: <code>/api/v1/authenticated/admin/assignments</code>
 <ul>
 <li>GET - Requires <code>admin_read</code> - List all assignments</li>
