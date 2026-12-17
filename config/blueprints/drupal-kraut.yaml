@@ -1,0 +1,48 @@
+apps:
+    blueprints:
+        drupal-kraut:
+            name: "Drupal using Kraut base images"
+            description: "A simple Drupal application using Kraut's Ubuntu base images (cli, php, nginx), app root /var/www/html"
+            required_services:
+                - cli
+                - php
+                - nginx
+            public_services:
+                nginx: 8080
+            blocked_paths:
+                - /core/install.php
+                - /core/rebuild.php
+            # Kraut images run `exec` as root and have no drush on the PATH:
+            # run the project's drush as www-data (the PHP-FPM user), keeping
+            # the environment so settings.php sees its variables.
+            actions:
+                post_create:
+                    description: "Run drush deploy after the application is created"
+                    commands:
+                        cli:
+                            - &drush drush() { setpriv --reuid=www-data --regid=www-data --init-groups /var/www/html/vendor/bin/drush "$@"; }
+                            - drush deploy --uri=$SCOTTY__PUBLIC_URL__NGINX
+                post_rebuild:
+                    description: "Run drush deploy after the application is rebuilt"
+                    commands:
+                        cli:
+                            - *drush
+                            - drush deploy --uri=$SCOTTY__PUBLIC_URL__NGINX
+                post_run:
+                    description: "Generate a one-time login link, after the application started successfully"
+                    commands:
+                        cli:
+                            - *drush
+                            - drush uli --uri=$SCOTTY__PUBLIC_URL__NGINX
+                drush:uli:
+                    description: "Generate a one-time login link"
+                    commands:
+                        cli:
+                            - *drush
+                            - drush uli --uri=$SCOTTY__PUBLIC_URL__NGINX
+                drush:deploy:
+                    description: "Run drush deploy"
+                    commands:
+                        cli:
+                            - *drush
+                            - drush deploy --uri=$SCOTTY__PUBLIC_URL__NGINX

@@ -772,6 +772,32 @@ apps:
   the blueprint, in addition to `apps.blocked_paths`. See
   [Blocked paths](#blocked-paths).
 
+#### Drupal blueprints
+
+Scotty ships two blueprints for Drupal apps with services `cli`, `php` and
+`nginx`, public service `nginx: 8080`. Both run `drush deploy` after create and
+rebuild, print a one-time login link after the app started, offer the actions
+`drush:uli` and `drush:deploy`, and block `/core/install.php` and
+`/core/rebuild.php`.
+
+* `drupal-lagoon` for the Lagoon images (`uselagoon/php-8.x-cli-drupal`,
+  `php-8.x-fpm`, `nginx-drupal`): app root `/app`, `drush` on the `PATH`.
+* `drupal-kraut` for Kraut's images (`docker.io/krauthosting/u6dr-nginx-php`,
+  `u6dr-php`, `u6dr-nginx` for PHP 8.5, `u4dr-*` for PHP 8.3). It runs
+  `/var/www/html/vendor/bin/drush` in `cli` as `www-data`, the PHP-FPM user,
+  because commands in these images otherwise run as root. The compose file
+  needs:
+  * images built with the app in `/var/www/html` (Drupal root
+    `/var/www/html/web`), drush installed with Composer;
+  * `NGINX_FASTCGI_PASS: "php:9000"` on `nginx`;
+  * directories Drupal writes to (`web/sites/default/files`, private files)
+    writable by `www-data` (uid 33). A bind mount that Docker creates on the
+    host is owned by root: `chown -R 33:33` it once.
+
+  PHP limits are set on `php` with `PHP_MEMORY_LIMIT`,
+  `PHP_UPLOAD_MAX_FILESIZE` and `PHP_POST_MAX_SIZE`, as with Lagoon; they apply
+  to PHP-FPM only.
+
 #### Environment Variables in Blueprint Actions
 
 When blueprint action scripts are executed, Scotty automatically injects
