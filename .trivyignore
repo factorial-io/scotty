@@ -8,3 +8,15 @@
 CVE-2026-17106
 # no fixed release yet: docker-compose 5.8.1 (and compose master) bundles golang.org/x/net 0.60.0. expires: 2027-01-31
 CVE-2026-78661
+# no fixed release yet: docker-compose 5.8.1 and docker-buildx are built with Go 1.27.4 and golang.org/x/net 0.60.0 (fixed in Go 1.27.5, x/net 0.64.0); scotty only uses them against the local Docker daemon. expires: 2027-01-01
+CVE-2026-97044
+# no fixed release yet: docker-compose 5.8.1 and docker-buildx are built with Go 1.27.4 and golang.org/x/net 0.60.0 (fixed in Go 1.27.5, x/net 0.64.0); scotty only uses them against the local Docker daemon. expires: 2027-01-01
+CVE-2026-97047
+# no fixed release yet: docker-compose 5.8.1 and docker-buildx are built with Go 1.27.4 and golang.org/x/net 0.60.0 (fixed in Go 1.27.5, x/net 0.64.0); scotty only uses them against the local Docker daemon. expires: 2027-01-01
+CVE-2026-97048
+# no fixed release yet: docker-compose 5.8.1 and docker-buildx are built with Go 1.27.4 and golang.org/x/net 0.60.0 (fixed in Go 1.27.5, x/net 0.64.0); scotty only uses them against the local Docker daemon. expires: 2027-01-01
+CVE-2026-97049
+# no fixed release yet: docker-compose 5.8.1 and docker-buildx are built with Go 1.27.4 and golang.org/x/net 0.60.0 (fixed in Go 1.27.5, x/net 0.64.0); scotty only uses them against the local Docker daemon. expires: 2027-01-01
+CVE-2026-97050
+# no fixed release yet: docker-compose 5.8.1 and docker-buildx are built with Go 1.27.4 and golang.org/x/net 0.60.0 (fixed in Go 1.27.5, x/net 0.64.0); scotty only uses them against the local Docker daemon. expires: 2027-01-01
+CVE-2026-97053
