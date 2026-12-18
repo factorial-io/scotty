@@ -16,7 +16,7 @@ publish = false
 [workspace.dependencies]
 anyhow = "1.0.89"
 axum = { version = "0.8.0", default-features = false, features = ["http1", "http2", "tokio", "tower-log", "matched-path", "json", "ws", "macros"] }
-bollard = { version = "0.21.0", default-features = false, features = ["ssl", "http", "pipe"] }
+bollard = { version = "0.22.0", default-features = false, features = ["ssl", "http", "pipe"] }
 bollard-stubs = "1.53.1-rc.29.3.1"
 bytes = "1"
 config = { version = "0.15.0", default-features = false, features = ["yaml", "toml"] }
