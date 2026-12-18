@@ -938,6 +938,39 @@ run on that service.</li>
 the blueprint, in addition to <code>apps.blocked_paths</code>. See
 <a href="#blocked-paths">Blocked paths</a>.</li>
 </ul>
+<h4 id="drupal-blueprints" tabindex="-1"><a class="header-anchor" href="#drupal-blueprints">
+        <span class="u-hiddenVisually">Jump to heading</span>
+        <span aria-hidden="true">#</span>
+      </a> Drupal blueprints</h4>
+<p>Scotty ships two blueprints for Drupal apps with services <code>cli</code>, <code>php</code> and
+<code>nginx</code>, public service <code>nginx: 8080</code>. Both run <code>drush deploy</code> after create and
+rebuild, print a one-time login link after the app started, offer the actions
+<code>drush:uli</code> and <code>drush:deploy</code>, and block <code>/core/install.php</code> and
+<code>/core/rebuild.php</code>.</p>
+<ul>
+<li>
+<p><code>drupal-lagoon</code> for the Lagoon images (<code>uselagoon/php-8.x-cli-drupal</code>,
+<code>php-8.x-fpm</code>, <code>nginx-drupal</code>): app root <code>/app</code>, <code>drush</code> on the <code>PATH</code>.</p>
+</li>
+<li>
+<p><code>drupal-kraut</code> for Kraut's images (<code>docker.io/krauthosting/u6dr-nginx-php</code>,
+<code>u6dr-php</code>, <code>u6dr-nginx</code> for PHP 8.5, <code>u4dr-*</code> for PHP 8.3). It runs
+<code>/var/www/html/vendor/bin/drush</code> in <code>cli</code> as <code>www-data</code>, the PHP-FPM user,
+because commands in these images otherwise run as root. The compose file
+needs:</p>
+<ul>
+<li>images built with the app in <code>/var/www/html</code> (Drupal root
+<code>/var/www/html/web</code>), drush installed with Composer;</li>
+<li><code>NGINX_FASTCGI_PASS: "php:9000"</code> on <code>nginx</code>;</li>
+<li>directories Drupal writes to (<code>web/sites/default/files</code>, private files)
+writable by <code>www-data</code> (uid 33). A bind mount that Docker creates on the
+host is owned by root: <code>chown -R 33:33</code> it once.</li>
+</ul>
+<p>PHP limits are set on <code>php</code> with <code>PHP_MEMORY_LIMIT</code>,
+<code>PHP_UPLOAD_MAX_FILESIZE</code> and <code>PHP_POST_MAX_SIZE</code>, as with Lagoon; they apply
+to PHP-FPM only.</p>
+</li>
+</ul>
 <h4 id="environment-variables-in-blueprint-actions" tabindex="-1"><a class="header-anchor" href="#environment-variables-in-blueprint-actions">
         <span class="u-hiddenVisually">Jump to heading</span>
         <span aria-hidden="true">#</span>
