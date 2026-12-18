@@ -289,6 +289,44 @@ mod tests {
     }
 
     #[test]
+    fn test_drupal_kraut_blueprint_mirrors_drupal_lagoon() {
+        use scotty_core::settings::app_blueprint::AppBlueprint;
+        let load = |name: &str| -> AppBlueprint {
+            Config::builder()
+                .add_source(File::with_name(&format!(
+                    "../config/blueprints/{name}.yaml"
+                )))
+                .build()
+                .unwrap()
+                .get(&format!("apps.blueprints.{name}"))
+                .unwrap()
+        };
+        let lagoon = load("drupal-lagoon");
+        let kraut = load("drupal-kraut");
+
+        assert_eq!(kraut.required_services, lagoon.required_services);
+        assert_eq!(kraut.public_services, lagoon.public_services);
+        assert_eq!(kraut.blocked_paths, lagoon.blocked_paths);
+        let names = |b: &AppBlueprint| {
+            let mut n: Vec<String> = b.actions.keys().cloned().map(String::from).collect();
+            n.sort();
+            n
+        };
+        assert_eq!(names(&kraut), names(&lagoon));
+
+        // Every action runs drush from the Kraut app root as www-data, and
+        // otherwise reads exactly like its drupal-lagoon counterpart.
+        let drush = "drush() { setpriv --reuid=www-data --regid=www-data --init-groups \
+                     /var/www/html/vendor/bin/drush \"$@\"; }";
+        for (name, action) in &kraut.actions {
+            let script = action.get_commands_for_service("cli").unwrap();
+            assert_eq!(script[0], drush, "{name:?}");
+            let lagoon_script = lagoon.actions[name].get_commands_for_service("cli");
+            assert_eq!(&script[1..], &lagoon_script.unwrap()[..], "{name:?}");
+        }
+    }
+
+    #[test]
     fn test_max_operation_duration_defaults_to_1h_and_env_overrides_it() {
         // The shipped default config on top of a complete test config. The
         // environment is a fixed map, so env vars set by parallel tests can't

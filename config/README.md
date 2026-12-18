@@ -207,7 +207,11 @@ config/
 │   └── policy.yaml                # Your RBAC policy (can commit if no secrets)
 └── blueprints/
     ├── drupal-lagoon.yaml         # App blueprints (safe to commit)
-    └── nginx-lagoon.yaml
+    ├── drupal-kraut.yaml
+    ├── laravel.yaml
+    ├── nginx-lagoon.yaml
+    ├── atelier/                   # Templated blueprints (directories)
+    └── static-html/
 ```
 
 ## Troubleshooting
