@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.9.0](https://github.com/factorial-io/scotty/compare/v0.8.0...v0.9.0) (2026-12-18)
+
+
+### Features
+
+* **blueprints:** add drupal-kraut built-in blueprint ([#1067](https://github.com/factorial-io/scotty/issues/1067)) ([9f56b42](https://github.com/factorial-io/scotty/commit/9f56b42ab26f17501b92ce2057522c42311e4076))
+* update and delete roles through the admin API and scottyctl ([#1064](https://github.com/factorial-io/scotty/issues/1064)) ([481550d](https://github.com/factorial-io/scotty/commit/481550d6011e038d60ff363009f4a37c8ddd1cb4))
+* upload blueprints with review and compose deny list ([#1060](https://github.com/factorial-io/scotty/issues/1060)) ([82a3683](https://github.com/factorial-io/scotty/commit/82a3683598d5e9045c094f5e93fd998ff299583f))
+
+
+### Bug Fixes
+
+* **deps:** update rust crate jsonschema to 0.66.0 ([#1066](https://github.com/factorial-io/scotty/issues/1066)) ([e1e1e5f](https://github.com/factorial-io/scotty/commit/e1e1e5faa1be048c19d75608c6ad72d0f69fbe19))
+* **deps:** update rust crate walkdir to v3 ([#1059](https://github.com/factorial-io/scotty/issues/1059)) ([ec618dc](https://github.com/factorial-io/scotty/commit/ec618dc73db8b246b91d241d2589916308244bec))
+* **deps:** update rust dependencies auto-merge (patch) ([#1063](https://github.com/factorial-io/scotty/issues/1063)) ([a2399b9](https://github.com/factorial-io/scotty/commit/a2399b98e7909df01b88374cfa40e3a5c8e38919))
+
+
+### Documentation
+
+* add blueprint upload and role admin endpoints to the security review plan ([464bb4d](https://github.com/factorial-io/scotty/commit/464bb4d167426f8380820405cdbbd57bfabb2bb4))
+
 ## [0.8.0](https://github.com/factorial-io/scotty/compare/v0.7.0...v0.8.0) (2026-12-11)
 
 
